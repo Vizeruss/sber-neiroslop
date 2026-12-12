@@ -1,6 +1,12 @@
 import React, { useState } from "react";
-import { label } from "../lib/labels.js";
 import { ReportCard } from "../Results.jsx";
+import {
+  Badge,
+  EmptyState,
+  FileIcon,
+  PageHeader,
+  TextField,
+} from "../ui/index.js";
 
 export function ReportsView({ reports, onCardProps }) {
   const [query, setQuery] = useState("");
@@ -14,37 +20,53 @@ export function ReportsView({ reports, onCardProps }) {
 
   return (
     <section className="reports">
-      <h1>Отчёты</h1>
-      <input
-        className="search"
+      <PageHeader
+        eyebrow="Архив"
+        title="Отчёты"
+        description="Все результаты, которые ассистент построил в этой рабочей области."
+        actions={<Badge tone="neutral">Всего: {reports.length}</Badge>}
+      />
+      <TextField
+        className="reports-search"
+        hideLabel
+        label="Поиск по отчётам"
+        placeholder="Поиск по отчётам"
         value={query}
         onChange={(event) => setQuery(event.target.value)}
-        placeholder="Поиск по отчётам"
-        aria-label="Поиск по отчётам"
       />
       {filtered.length ? (
-        filtered.map((report, index) => (
-          <details
-            className="report-row"
-            key={`${report.created || report.title}-${index}`}
-          >
-            <summary>
-              {report.question || report.title}
-              <span className="muted">
-                {report.created
-                  ? new Date(report.created).toLocaleDateString("ru-RU")
-                  : ""}
-              </span>
-            </summary>
-            <ReportCard
-              report={report}
-              dashboard={false}
-              {...onCardProps(report)}
-            />
-          </details>
-        ))
+        <div className="reports-list">
+          {filtered.map((report, index) => (
+            <details
+              className="report-row"
+              key={`${report.created || report.title}-${index}`}
+            >
+              <summary className="report-row__summary">
+                <span>{report.question || report.title}</span>
+                <span className="report-row__meta">
+                  {report.created
+                    ? new Date(report.created).toLocaleDateString("ru-RU")
+                    : ""}
+                </span>
+              </summary>
+              <ReportCard
+                report={report}
+                dashboard={false}
+                {...onCardProps(report)}
+              />
+            </details>
+          ))}
+        </div>
       ) : (
-        <p className="muted">Пока нет результатов.</p>
+        <EmptyState
+          icon={<FileIcon size={22} />}
+          title={reports.length ? "Ничего не найдено" : "Пока нет отчётов"}
+          description={
+            reports.length
+              ? "Измените запрос или очистите поиск."
+              : "Задайте первый вопрос ассистенту — отчёт появится в архиве."
+          }
+        />
       )}
     </section>
   );

@@ -1,12 +1,29 @@
-import React, { useEffect, useState } from "react";
-import { api } from "../lib/api.js";
-import { label } from "../lib/labels.js";
+import React, { useEffect, useMemo, useState } from "react";
+import { api, getRequestError } from "../lib/api.js";
 import { exportReportCsv, exportReportExcel } from "../lib/export.js";
 import { useMeta } from "../lib/meta.js";
 import { Bars, Chart } from "../Results.jsx";
 import { months } from "../lib/constants.js";
+import {
+  Alert,
+  Button,
+  Card,
+  CardBody,
+  CardHeader,
+  DownloadIcon,
+  PageHeader,
+  SelectField,
+  Spinner,
+  StatCard,
+} from "../ui/index.js";
 
-export function Overview({ year, site, department, onFilterChange, onInvestigate }) {
+export function Overview({
+  year,
+  site,
+  department,
+  onFilterChange,
+  onInvestigate,
+}) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -27,7 +44,7 @@ export function Overview({ year, site, department, onFilterChange, onInvestigate
         if (active) setData(result);
       })
       .catch((reason) => {
-        if (active) setError(reason.message);
+        if (active) setError(getRequestError(reason));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -36,6 +53,25 @@ export function Overview({ year, site, department, onFilterChange, onInvestigate
       active = false;
     };
   }, [year, site, department]);
+
+  const yearItems = useMemo(
+    () => meta.years.map((value) => ({ label: String(value), value: String(value) })),
+    [meta.years],
+  );
+  const siteItems = useMemo(
+    () => [
+      { label: "Все предприятия", value: "all" },
+      ...meta.sites.map((value) => ({ label: value, value })),
+    ],
+    [meta.sites],
+  );
+  const departmentItems = useMemo(
+    () => [
+      { label: "Все подразделения", value: "all" },
+      ...meta.departments.map((value) => ({ label: value, value })),
+    ],
+    [meta.departments],
+  );
 
   const top = data?.deviations?.[0];
   const exportOverview = (format) => {
@@ -54,120 +90,160 @@ export function Overview({ year, site, department, onFilterChange, onInvestigate
     if (format === "excel") exportReportExcel(report);
     else exportReportCsv(report);
   };
+
   return (
     <section className="overview">
-      <h1>Обзор персонала</h1>
-      <div className="filters">
-        <label>
-          <span className="sr-only">Год</span>
-          <select
-            value={year}
-            onChange={(event) =>
-              onFilterChange({ year: Number(event.target.value) })
+      <PageHeader
+        eyebrow="Дашборд"
+        title="Обзор персонала"
+        description="Численность, движение и структура персонала за выбранный год."
+        actions={
+          data && !loading ? (
+            <>
+              <Button
+                size="sm"
+                icon={<DownloadIcon size={15} />}
+                onClick={() => exportOverview("excel")}
+              >
+                Excel
+              </Button>
+              <Button
+                size="sm"
+                icon={<DownloadIcon size={15} />}
+                onClick={() => exportOverview("csv")}
+              >
+                CSV
+              </Button>
+            </>
+          ) : null
+        }
+      />
+
+      <Card>
+        <CardBody className="overview-filters">
+          <SelectField
+            label="Год"
+            value={String(year)}
+            onValueChange={(value) =>
+              onFilterChange({ year: Number(value) })
             }
-          >
-            {meta.years.map((value) => (
-              <option key={value} value={value}>
-                {value}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          <span className="sr-only">Предприятие</span>
-          <select
-            value={site}
-            onChange={(event) => onFilterChange({ site: event.target.value })}
-          >
-            {["", ...meta.sites].map((value) => (
-              <option key={value} value={value}>
-                {value || "Все предприятия"}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          <span className="sr-only">Подразделение</span>
-          <select
-            value={department}
-            onChange={(event) =>
-              onFilterChange({ department: event.target.value })
+            items={yearItems}
+          />
+          <SelectField
+            label="Предприятие"
+            value={site || "all"}
+            onValueChange={(value) =>
+              onFilterChange({ site: value === "all" ? "" : value })
             }
-          >
-            {["", ...meta.departments].map((value) => (
-              <option key={value} value={value}>
-                {value || "Все подразделения"}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      {data && !loading && (
-        <div className="report-actions overview-export">
-          <span className="muted">Выгрузить обзор:</span>
-          <button onClick={() => exportOverview("excel")}>Excel</button>
-          <button onClick={() => exportOverview("csv")}>CSV</button>
+            items={siteItems}
+          />
+          <SelectField
+            label="Подразделение"
+            value={department || "all"}
+            onValueChange={(value) =>
+              onFilterChange({ department: value === "all" ? "" : value })
+            }
+            items={departmentItems}
+          />
+        </CardBody>
+      </Card>
+
+      {loading && (
+        <div className="chat-status">
+          <Spinner />
+          <span className="chat-status__text">Загрузка обзора…</span>
         </div>
       )}
-      {loading && <p className="loading">Загрузка обзора…</p>}
-      {error && <p className="error">{error}</p>}
+      {error && (
+        <Alert tone="error" title="Не удалось загрузить обзор">
+          {error}
+        </Alert>
+      )}
+
       {data && !loading && (
         <>
-          <p className="muted">На {data.period_end}</p>
+          <div className="overview-status">
+            <span className="muted">Данные на {data.period_end}</span>
+          </div>
           <div className="stats-grid">
-            {[
-              ["Численность", data.headcount],
-              ["Текучесть кадров", `${data.rate.toFixed(2)}%`],
-              ["Принято", data.hire],
-              ["Уволено", data.dismissal],
-              ["Переводы", data.transfer],
-            ].map(([title, value]) => (
-              <div className="panel stat-card" key={title}>
-                <div className="muted">{title}</div>
-                <div className="num">{value}</div>
-              </div>
-            ))}
-          </div>
-          <div className="panel">
-            <h2>Динамика движения персонала</h2>
-            <Chart
-              report={{
-                columns: ["Месяц", "Принято", "Уволено", "Переводы"],
-                rows: data.trend.map((item) => [
-                  months[item.month - 1],
-                  item.hire,
-                  item.dismissal,
-                  item.transfer,
-                ]),
-              }}
+            <StatCard label="Численность" value={data.headcount} />
+            <StatCard
+              label="Текучесть кадров"
+              value={`${data.rate.toFixed(2)}%`}
+              hint="Добровольные увольнения / средняя численность"
             />
+            <StatCard label="Принято" value={data.hire} />
+            <StatCard label="Уволено" value={data.dismissal} />
+            <StatCard label="Переводы" value={data.transfer} />
           </div>
-          {Object.entries(data.groups).map(([group, rows]) => (
-            <div className="panel" key={group}>
-              <h2>
-                {group === "department"
-                  ? "Структура персонала"
-                  : "Распределение по грейдам"}
-              </h2>
-              <Bars rows={rows} />
-            </div>
-          ))}
-          <div className="panel">
-            <h2>На что обратить внимание</h2>
-            {top && top.gap > 0.3 ? (
-              <p>
-                {top.department}: коэффициент увольнений выше общего на{" "}
-                {top.gap.toFixed(2)} п. п.{" "}
-                <button onClick={() => onInvestigate(top.department)}>
-                  Проанализировать
-                </button>
-              </p>
-            ) : (
-              <p>Значительного превышения не выявлено.</p>
-            )}
-            <p className="muted">
-              Добровольные увольнения / средняя численность на конец месяца × 100%.
-            </p>
+
+          <div className="overview-grid">
+            <Card>
+              <CardHeader
+                title="Динамика движения персонала"
+                description="Принято, уволено и переводы по месяцам."
+              />
+              <CardBody>
+                <Chart
+                  report={{
+                    columns: ["Месяц", "Принято", "Уволено", "Переводы"],
+                    rows: data.trend.map((item) => [
+                      months[item.month - 1],
+                      item.hire,
+                      item.dismissal,
+                      item.transfer,
+                    ]),
+                  }}
+                />
+              </CardBody>
+            </Card>
+
+            {Object.entries(data.groups).map(([group, rows]) => (
+              <Card key={group}>
+                <CardHeader
+                  title={
+                    group === "department"
+                      ? "Структура персонала"
+                      : "Распределение по грейдам"
+                  }
+                />
+                <CardBody>
+                  <Bars rows={rows} />
+                </CardBody>
+              </Card>
+            ))}
+
+            <Card>
+              <CardHeader
+                title="На что обратить внимание"
+                description="Отклонения от среднего коэффициента увольнений."
+              />
+              <CardBody>
+                {top && top.gap > 0.3 ? (
+                  <p>
+                    {top.department}: коэффициент увольнений выше общего на{" "}
+                    {top.gap.toFixed(2)} п. п.
+                  </p>
+                ) : (
+                  <p>Значительного превышения не выявлено.</p>
+                )}
+                {top && top.gap > 0.3 && (
+                  <div className="overview-actions">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => onInvestigate(top.department)}
+                    >
+                      Проанализировать
+                    </Button>
+                  </div>
+                )}
+                <p className="muted">
+                  Добровольные увольнения / средняя численность на конец месяца ×
+                  100%.
+                </p>
+              </CardBody>
+            </Card>
           </div>
         </>
       )}

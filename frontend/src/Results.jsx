@@ -1,8 +1,24 @@
 import React from "react";
 import { exportReportCsv, exportReportExcel } from "./lib/export.js";
 import { label } from "./lib/labels.js";
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  Badge,
+  Button,
+  Card,
+  CardBody,
+  ChartIcon,
+  DownloadIcon,
+  IconButton,
+  RefreshIcon,
+  SegmentedTabs,
+  TableIcon,
+  TextIcon,
+  Tooltip,
+} from "./ui/index.js";
 
-const palette = ["#eb8625", "#c82d20", "#ffbf29", "#777"];
+const palette = ["#e9a15b", "#c98b7c", "#d9b97a", "#9fb3a4"];
 
 export function Bars({ rows }) {
   const max = Math.max(1, ...rows.map((row) => Number(row[1]) || 0));
@@ -180,7 +196,7 @@ export function Chart({ report }) {
     const total = rows.reduce((a, r) => a + Number(r[i]), 0);
     if (total > 0 && rows.every((r) => Number.isFinite(r[i]) && r[i] >= 0)) {
       let pos = 0;
-      const colors = [...palette, "#a56b44", "#e5ad80"];
+      const colors = [...palette, "#b7a3b9", "#e3c7a8"];
       const stops = rows.map((r, j) => {
         const start = pos;
         pos += (100 * r[i]) / total;
@@ -259,13 +275,13 @@ export function Chart({ report }) {
           const position = y(value);
           return (
             <g key={index}>
-              <path d={`M45 ${position}H600`} stroke="#eee" />
+              <path d={`M45 ${position}H600`} stroke="#eadfd4" />
               <text
                 x="40"
                 y={position + 3}
                 textAnchor="end"
                 fontSize="10"
-                fill="#777"
+                fill="#7b6b60"
               >
                 {Number(value.toFixed(1))}
               </text>
@@ -330,7 +346,7 @@ export function Chart({ report }) {
               y="165"
               fontSize="9"
               textAnchor="middle"
-              fill="#777"
+              fill="#7b6b60"
             >
               {monthLabel(row[0], columns[0])}
             </text>
@@ -403,6 +419,16 @@ function sourceLabel(report) {
   return "Источник не указан";
 }
 
+function sourceTone(report) {
+  if (report.mode_source === "fallback" || report.mode_source === "template") {
+    return "warning";
+  }
+  if (report.mode_source === "official_verified") {
+    return "success";
+  }
+  return "neutral";
+}
+
 export function ReportCard({
   report,
   dashboard,
@@ -416,66 +442,119 @@ export function ReportCard({
     ? report.mode
     : autoMode(report);
   return (
-    <article className="panel report-card">
-      <h2>{report.title}</h2>
-      {report.refreshed && (
-        <p className="muted">
-          Обновлено: {new Date(report.refreshed).toLocaleString("ru-RU")}
-        </p>
-      )}
-      {mode === "chart" ? (
-        <Chart report={report} />
-      ) : mode === "text" ? (
-        <TextResult report={report} />
-      ) : (
-        <DataTable report={report} />
-      )}
-      {report.show_summary && mode !== "text" && (
-        <TextResult report={report} />
-      )}
-      <div className="report-actions">
-        <button onClick={() => onMode(report, "chart")}>График</button>
-        <button onClick={() => onMode(report, "table")}>Таблица</button>
-        <button onClick={() => onMode(report, "text")}>Текст</button>
-        {dashboard ? (
-          <>
-            <button onClick={() => onRefresh(report)}>Обновить</button>
-            <button
-              onClick={() => onMove(report, -1)}
-              aria-label="Поднять показатель"
-            >
-              ↑
-            </button>
-            <button
-              onClick={() => onMove(report, 1)}
-              aria-label="Опустить показатель"
-            >
-              ↓
-            </button>
-            <button onClick={() => onTogglePin(report)}>Удалить</button>
-          </>
-        ) : (
-          <button onClick={() => onTogglePin(report)}>
-            {pinned ? "✓ Закреплено" : "＋ На дашборд"}
-          </button>
+    <Card className="report-card">
+      <CardBody>
+        <div className="report-card__heading">
+          <div>
+            <h2 className="report-card__title">{report.title}</h2>
+            <div className="report-card__meta">
+              <Badge tone={sourceTone(report)}>{sourceLabel(report)}</Badge>
+              {report.refreshed && (
+                <span>
+                  Обновлено:{" "}
+                  {new Date(report.refreshed).toLocaleString("ru-RU")}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+        <SegmentedTabs
+          label="Режим отображения отчёта"
+          value={mode}
+          onValueChange={(value) => onMode(report, value)}
+          options={[
+            { value: "chart", label: "График", icon: <ChartIcon size={14} /> },
+            { value: "table", label: "Таблица", icon: <TableIcon size={14} /> },
+            { value: "text", label: "Текст", icon: <TextIcon size={14} /> },
+          ]}
+          content={{
+            chart: <Chart report={report} />,
+            table: <DataTable report={report} />,
+            text: <TextResult report={report} />,
+          }}
+        />
+        {report.show_summary && mode === "chart" && (
+          <TextResult report={report} />
         )}
-        <button onClick={() => exportReportExcel(report)}>Excel</button>
-        <button onClick={() => exportReportCsv(report)}>CSV</button>
-      </div>
-      <details className="report-details">
-        <summary>SQL и источник</summary>
-        <pre>{report.sql}</pre>
-        {report.parameters && Object.keys(report.parameters).length > 0 && (
-          <div>{JSON.stringify(report.parameters)}</div>
-        )}
-        {report.presentation?.warnings?.map((warning, index) => (
-          <p className="muted" key={index}>
-            {warning}
-          </p>
-        ))}
-        {report.methodology && <p>{report.methodology}</p>}
-        <p>Синтетическая SQLite БД · {sourceLabel(report)}</p>
-      </details>
-    </article>
+        <div className="report-card__actions">
+          {dashboard ? (
+            <>
+              <Button
+                size="sm"
+                icon={<RefreshIcon size={14} />}
+                onClick={() => onRefresh(report)}
+              >
+                Обновить
+              </Button>
+              <Tooltip label="Поднять показатель">
+                <IconButton
+                  label="Поднять показатель"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => onMove(report, -1)}
+                >
+                  <ArrowUpIcon size={14} />
+                </IconButton>
+              </Tooltip>
+              <Tooltip label="Опустить показатель">
+                <IconButton
+                  label="Опустить показатель"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => onMove(report, 1)}
+                >
+                  <ArrowDownIcon size={14} />
+                </IconButton>
+              </Tooltip>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => onTogglePin(report)}
+              >
+                Убрать
+              </Button>
+            </>
+          ) : (
+            <Button
+              size="sm"
+              variant={pinned ? "primary" : "secondary"}
+              onClick={() => onTogglePin(report)}
+            >
+              {pinned ? "Закреплено" : "На дашборд"}
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={<DownloadIcon size={14} />}
+            onClick={() => exportReportExcel(report)}
+          >
+            Excel
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={<DownloadIcon size={14} />}
+            onClick={() => exportReportCsv(report)}
+          >
+            CSV
+          </Button>
+        </div>
+        <details className="report-card__details">
+          <summary>SQL и источник</summary>
+          <pre>{report.sql}</pre>
+          {report.parameters && Object.keys(report.parameters).length > 0 && (
+            <div>{JSON.stringify(report.parameters)}</div>
+          )}
+          {report.presentation?.warnings?.map((warning, index) => (
+            <p className="muted" key={index}>
+              {warning}
+            </p>
+          ))}
+          {report.methodology && <p>{report.methodology}</p>}
+          <p>Синтетическая SQLite БД · {sourceLabel(report)}</p>
+        </details>
+      </CardBody>
+    </Card>
   );
 }
