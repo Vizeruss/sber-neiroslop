@@ -1,8 +1,8 @@
 import unittest,json
 from unittest.mock import patch
 from pathlib import Path
-from core.service import ask,run,decode
-from textsql import UnsafeQuery
+from app.core.service import ask,run,decode
+from app.sql.llm_sql import UnsafeQuery
 DB=Path(__file__).resolve().parents[1]/'data'/'hr.db'
 def mock(mode,ops): return lambda *_:json.dumps({'mode':mode,'operations':ops})
 class ServiceTest(unittest.TestCase):
@@ -14,7 +14,7 @@ class ServiceTest(unittest.TestCase):
  def test_free_sql_executes_aggregated_query(self):
   sql='SELECT site AS "Предприятие", COUNT(*) AS "Количество" FROM hr_events WHERE event_type = \'hire\' GROUP BY site ORDER BY site'
   generated={'sql':sql,'title':'Приёмы по предприятиям','clarification':None,'format':'table'}
-  with patch('textsql.generate',return_value=generated) as generate_sql:
+  with patch('app.sql.llm_sql.generate',return_value=generated) as generate_sql:
    result=ask(DB,'Покажи приёмы по предприятиям',[],mock('free_sql',[]))
   generate_sql.assert_called_once_with('Покажи приёмы по предприятиям',[])
   self.assertEqual(result['mode'],'table')
@@ -28,24 +28,24 @@ FROM months LEFT JOIN hr_events e ON CAST(strftime('%m',e.event_date) AS INTEGER
 AND e.event_type='hire' AND e.event_date BETWEEN '2024-01-01' AND '2024-12-31'
 GROUP BY m ORDER BY m'''
   generated={'sql':sql,'title':'Приёмы по месяцам','clarification':None,'format':'chart'}
-  with patch('textsql.generate',return_value=generated):
+  with patch('app.sql.llm_sql.generate',return_value=generated):
    result=ask(DB,'Покажи приёмы по месяцам за 2024',[],mock('free_sql',[]))
   self.assertEqual(result['mode'],'chart')
   self.assertEqual(len(result['rows']),12)
   self.assertEqual(result['rows'][0][0],'01')
  def test_free_sql_rejects_base_table_access(self):
   generated={'sql':'SELECT COUNT(*) FROM employees','title':'Записи','clarification':None,'format':'table'}
-  with patch('textsql.generate',return_value=generated):
+  with patch('app.sql.llm_sql.generate',return_value=generated):
    with self.assertRaises(UnsafeQuery):
     ask(DB,'Покажи записи',[],mock('free_sql',[]))
  def test_free_sql_returns_clarification(self):
   generated={'sql':None,'title':'','clarification':'Уточните период.','format':'text'}
-  with patch('textsql.generate',return_value=generated):
+  with patch('app.sql.llm_sql.generate',return_value=generated):
    result=ask(DB,'Сравни показатели',[],mock('free_sql',[]))
   self.assertEqual(result,{'answer':'Уточните период.'})
  def test_free_sql_uses_sanitized_history(self):
   history=[json.dumps({'question':'Численность НТМК','answer':'8000','title':'Численность','sql':'SELECT employee_id FROM employees'})]
   generated={'sql':None,'title':'','clarification':'Уточните период.','format':'text'}
-  with patch('textsql.generate',return_value=generated) as generate_sql:
+  with patch('app.sql.llm_sql.generate',return_value=generated) as generate_sql:
    ask(DB,'А теперь по месяцам',history,mock('free_sql',[]))
   generate_sql.assert_called_once_with('А теперь по месяцам',[{'question':'Численность НТМК','answer':'8000','title':'Численность'}])

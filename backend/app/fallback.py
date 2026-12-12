@@ -1,7 +1,7 @@
 import re
 
-from core.catalog import explicit_metrics, requires_text_to_sql, unavailable_metric_message
-from textsql import execute
+from app.core.catalog import explicit_metrics, requires_text_to_sql, unavailable_metric_message
+from app.sql.llm_sql import execute
 
 
 SITES = ('НТМК', 'ЗСМК', 'Качканарский ГОК')

@@ -8,9 +8,9 @@ import time
 import urllib.request
 from pathlib import Path
 from dotenv import load_dotenv
-from core.catalog import unavailable_metric_message
-from core.diagnostics import LLMFailure, call_llm, log_event
-from settings import DB_PATH, ENV_FILE
+from app.core.catalog import unavailable_metric_message
+from app.core.diagnostics import LLMFailure, call_llm, log_event
+from app.settings import DB_PATH, ENV_FILE
 
 DB = DB_PATH
 

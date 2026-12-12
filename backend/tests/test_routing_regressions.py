@@ -2,12 +2,12 @@ import json
 import unittest
 from pathlib import Path
 
-from core.service import ask
+from app.core.service import ask
 from dialogue import followup
-from fallback import fallback
+from app.fallback import fallback
 from intent import classify, validate_turnover
 from planner import plan, resolve
-from textsql import generate
+from app.sql.llm_sql import generate
 
 DB = Path(__file__).resolve().parents[1] / "data" / "hr.db"
 AGE_QUESTION = (

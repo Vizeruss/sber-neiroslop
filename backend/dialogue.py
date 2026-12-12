@@ -1,6 +1,6 @@
 import re
 from planner import SITES
-from core.catalog import unavailable_metric_message
+from app.core.catalog import unavailable_metric_message
 
 def blocked(q):
     return bool(re.search(r'\b(?:delete|drop|truncate|insert|update|alter)\b|удали\s+.*(?:баз|сотрудник|запис)|измени\s+.*(?:баз|запис)|удаление\s+всех',q,re.I))

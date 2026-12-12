@@ -47,7 +47,7 @@ console.log("React UI: http://127.0.0.1:5173");
 console.log("FastAPI:  http://127.0.0.1:8000");
 
 const children = [
-  spawn(python, ["-m", "uvicorn", "api:app", "--reload"], {
+  spawn(python, ["-m", "uvicorn", "app.main:app", "--reload"], {
     cwd: backend,
     stdio: "inherit",
   }),

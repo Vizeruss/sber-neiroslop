@@ -1,7 +1,7 @@
 import hashlib
 import unittest
 from pathlib import Path
-from core.executor import execute_readonly,QueryRejected
+from app.core.executor import execute_readonly,QueryRejected
 DB=Path(__file__).resolve().parents[1]/'data'/'hr.db'
 class SecurityTests(unittest.TestCase):
     def test_aggregate(self):

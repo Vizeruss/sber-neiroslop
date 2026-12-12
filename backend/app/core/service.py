@@ -50,7 +50,7 @@ def _bounded_text(value,limit):
     return value[:limit] if isinstance(value,str) else None
 
 def _history_context(history,domains):
-    import textsql
+    from app.sql import llm_sql as textsql
     recent=[]; states=[]; last_metric=None; last_result_members={}
     latest_was_sql=False
     for raw in history[-20:]:
@@ -110,7 +110,7 @@ def _history_context(history,domains):
     return recent,last_metric,last_result_members,latest_was_sql,states
 
 def _sql_repair_code(exc):
-    from textsql import UnsafeQuery
+    from app.sql.llm_sql import UnsafeQuery
     if isinstance(exc,UnsafeQuery):
         return {
             'invalid_shape':'invalid_query_shape',
@@ -128,7 +128,7 @@ def _sql_repair_code(exc):
     return None
 
 def _execute_text_sql(db,question,history):
-    import textsql
+    from app.sql import llm_sql as textsql
     repair=None
     for attempt in range(2):
         generated=textsql.generate(question,history) if repair is None else textsql.generate(question,history,repair=repair)

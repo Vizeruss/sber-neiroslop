@@ -38,7 +38,7 @@ def interpret(question, context, completion=None):
         log_event('classification', mode='free_sql', reason='sql_followup')
         return {'mode':'free_sql','operations':[]}
     if completion is None:
-        from textsql import gigachat_completion
+        from app.sql.llm_sql import gigachat_completion
         completion=gigachat_completion
     payload={'question':question,'current':asdict(context.current),'domains':context.domains,'result_members':context.result_members,'metrics':sorted(METRICS),'dimensions':sorted(DIMENSIONS),'formats':sorted(FORMATS)}
     recent_messages=getattr(context,'recent_messages',[])

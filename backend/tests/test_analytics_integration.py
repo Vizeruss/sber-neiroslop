@@ -8,15 +8,16 @@ from unittest.mock import patch
 import httpx
 from fastapi import HTTPException, Response
 
-import api
-import textsql
-from core.diagnostics import LLMFailure, call_llm, log_event
-from core.context import ContextManager
-from core.executor import QueryRejected, execute_readonly
-from core.llm_intent import interpret
-from core.models import Period, QuerySpec
-from core.service import ask
-from fallback import fallback
+from app.routers import ask as ask_route
+from app.schemas import Ask
+from app.sql import llm_sql as textsql
+from app.core.diagnostics import LLMFailure, call_llm, log_event
+from app.core.context import ContextManager
+from app.core.executor import QueryRejected, execute_readonly
+from app.core.llm_intent import interpret
+from app.core.models import Period, QuerySpec
+from app.core.service import ask
+from app.fallback import fallback
 
 
 DB = Path(__file__).resolve().parents[1] / 'data' / 'hr.db'
@@ -94,7 +95,7 @@ class CompositeAnalyticsTests(unittest.TestCase):
             'Какова доля сотрудников подразделения IT от общей численности '
             'каждого предприятия на 30 ноября 2026 года?'
         )
-        with patch('textsql.generate', return_value=sql_result(SHARE_SQL)):
+        with patch('app.sql.llm_sql.generate', return_value=sql_result(SHARE_SQL)):
             result = ask(DB, question, [], no_llm)
 
         self.assertEqual(len(result['rows']), 3)
@@ -119,9 +120,9 @@ class CompositeAnalyticsTests(unittest.TestCase):
             'title': first_result['title'],
             'format': first_result['format'],
         }, ensure_ascii=False)]
-        with patch('textsql.generate', return_value=first_result):
+        with patch('app.sql.llm_sql.generate', return_value=first_result):
             first = ask(DB, question, [], no_llm)
-        with patch('textsql.generate', return_value=sql_result(DIFFERENCE_2024_SQL, 'Баланс найма')) as generate:
+        with patch('app.sql.llm_sql.generate', return_value=sql_result(DIFFERENCE_2024_SQL, 'Баланс найма')) as generate:
             followup = ask(DB, 'А за 2024 год?', history, no_llm)
 
         independent = execute_readonly(
@@ -146,7 +147,7 @@ class CompositeAnalyticsTests(unittest.TestCase):
 
     def test_top_three_departments_include_share_of_overall_dismissals(self):
         question = 'Покажи три подразделения с наибольшим количеством увольнений за 2026 год и их долю от общего числа увольнений.'
-        with patch('textsql.generate', return_value=sql_result(TOP_DEPARTMENTS_SQL)):
+        with patch('app.sql.llm_sql.generate', return_value=sql_result(TOP_DEPARTMENTS_SQL)):
             result = ask(DB, question, [], no_llm)
 
         self.assertEqual(len(result['rows']), 3)
@@ -225,7 +226,7 @@ class LLMIntegrationHardeningTests(unittest.TestCase):
         self.assertEqual(result['operations'][0]['value'], ['headcount'])
 
     def test_dotenv_path_is_module_relative_and_does_not_override_environment(self):
-        with patch('textsql.load_dotenv') as load:
+        with patch('app.sql.llm_sql.load_dotenv') as load:
             textsql.load_environment()
         load.assert_called_once_with(textsql.ENV_FILE, override=False)
         self.assertTrue(textsql.ENV_FILE.is_absolute())
@@ -244,7 +245,7 @@ class LLMIntegrationHardeningTests(unittest.TestCase):
             with patch.dict(os.environ, {
                 'GIGACHAT_CREDENTIALS': 'test-credential',
                 'GIGACHAT_MODEL': 'GigaChat-3-Ultra',
-            }, clear=False), patch('textsql.load_dotenv'), \
+            }, clear=False), patch('app.sql.llm_sql.load_dotenv'), \
                     patch.object(textsql, '__file__', str(module_copy)), \
                     patch('gigachat.GigaChat', autospec=True) as client_type, \
                     patch('gigachat.models.Chat') as chat_type, \
@@ -265,7 +266,7 @@ class LLMIntegrationHardeningTests(unittest.TestCase):
         from unittest.mock import Mock
 
         callback = Mock(side_effect=[httpx.ReadTimeout('temporary'), 'ok'])
-        with patch('core.diagnostics.time.sleep'):
+        with patch('app.core.diagnostics.time.sleep'):
             self.assertEqual(call_llm('test', callback), 'ok')
         self.assertEqual(callback.call_count, 2)
 
@@ -274,8 +275,8 @@ class LLMIntegrationHardeningTests(unittest.TestCase):
             "SELECT site, COUNT(*) AS total FROM hr_events GROUP BY site",
         ))
         with patch.dict(os.environ, {'LLM_PROVIDER': 'gigachat'}), \
-                patch('textsql.load_dotenv'), \
-                patch('textsql.gigachat_completion', side_effect=['not-json', valid]) as completion:
+                patch('app.sql.llm_sql.load_dotenv'), \
+                patch('app.sql.llm_sql.gigachat_completion', side_effect=['not-json', valid]) as completion:
             generated = textsql.generate('Покажи количество событий по предприятиям', [])
         self.assertEqual(generated['format'], 'table')
         self.assertEqual(completion.call_count, 2)
@@ -284,7 +285,7 @@ class LLMIntegrationHardeningTests(unittest.TestCase):
     def test_fixable_sql_is_regenerated_but_forbidden_statement_is_not(self):
         bad = sql_result('SELECT site FROM hr_events GROUP BY site')
         good = sql_result("SELECT site, COUNT(*) AS total FROM hr_events GROUP BY site")
-        with patch('textsql.generate', side_effect=[bad, good]) as generate:
+        with patch('app.sql.llm_sql.generate', side_effect=[bad, good]) as generate:
             result = ask(
                 DB,
                 'Покажи количество увольнений по предприятиям за 2025 год',
@@ -296,32 +297,32 @@ class LLMIntegrationHardeningTests(unittest.TestCase):
         self.assertEqual(generate.call_args.kwargs['repair']['code'], 'aggregate_required')
 
         forbidden = sql_result('DELETE FROM hr_events')
-        with patch('textsql.generate', return_value=forbidden) as generate:
+        with patch('app.sql.llm_sql.generate', return_value=forbidden) as generate:
             with self.assertRaises(textsql.UnsafeQuery):
                 ask(DB, 'Запрос аналитики', [], lambda *_: json.dumps({'mode': 'free_sql'}))
         generate.assert_called_once()
 
     def test_fallback_is_used_for_llm_failure_but_not_security_rejection(self):
-        request = api.Ask(question='Приём сотрудников за 2025 год')
+        request = Ask(question='Приём сотрудников за 2025 год')
         response = Response()
-        with patch('core.service.ask', side_effect=LLMFailure('intent', 'transient')), \
-                patch.object(api, 'fallback', return_value={'clarification': 'Уточните один показатель.'}) as reserve:
-            result = api.ask(request, response)
+        with patch('app.core.service.ask', side_effect=LLMFailure('intent', 'transient')), \
+                patch.object(ask_route, 'fallback', return_value={'clarification': 'Уточните один показатель.'}) as reserve:
+            result = ask_route.ask(request, response)
         self.assertEqual(result['answer'], 'Уточните один показатель.')
         self.assertEqual(result['mode_source'], 'fallback')
         self.assertTrue(response.headers['X-Request-ID'])
         reserve.assert_called_once()
 
-        with patch('core.service.ask', side_effect=QueryRejected('blocked', 'security')), \
-                patch.object(api, 'fallback') as reserve:
+        with patch('app.core.service.ask', side_effect=QueryRejected('blocked', 'security')), \
+                patch.object(ask_route, 'fallback') as reserve:
             with self.assertRaises(HTTPException):
-                api.ask(request, Response())
+                ask_route.ask(request, Response())
         reserve.assert_not_called()
 
-        with patch('core.service.ask', side_effect=textsql.UnsafeQuery('blocked', 'restricted_identifier')), \
-                patch.object(api, 'fallback') as reserve:
+        with patch('app.core.service.ask', side_effect=textsql.UnsafeQuery('blocked', 'restricted_identifier')), \
+                patch.object(ask_route, 'fallback') as reserve:
             with self.assertRaises(HTTPException):
-                api.ask(request, Response())
+                ask_route.ask(request, Response())
         reserve.assert_not_called()
 
     def test_fallback_never_approximates_composite_or_turnover_requests(self):

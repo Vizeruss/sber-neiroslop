@@ -1,7 +1,7 @@
 import re,json,calendar
 from datetime import date
 from metrics import turnover_plan, METHOD, describe
-from core.catalog import unavailable_metric_message
+from app.core.catalog import unavailable_metric_message
 START=2023; END=2026
 SITES=['НТМК','ЗСМК','Качканарский ГОК']; DEPS=['Производство','Ремонт','Логистика','Администрация','IT']
 LABEL={'headcount':'Численность','hire':'Найм','dismissal':'Увольнения','transfer':'Переводы','grade_change':'Изменения грейда','turnover':'Текучесть (%)'}

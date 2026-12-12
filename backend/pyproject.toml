@@ -1,0 +1,26 @@
+[project]
+name = "evraz-hr-analytics-backend"
+version = "1.0.0"
+description = "Ассистент кадровой аналитики ЕВРАЗ: FastAPI + SQLite + Text-to-SQL"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115,<1",
+    "uvicorn>=0.30,<1",
+    "gigachat>=0.1.39,<1",
+    "python-dotenv>=1.2,<2",
+]
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
+ignore = ["E501"]

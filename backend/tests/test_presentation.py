@@ -1,10 +1,10 @@
 import unittest,json
 from dataclasses import replace
 from datetime import date
-from core.models import QuerySpec,Period
-from core.presentation import present
-from core.compiler import compile_sql
-from core.executor import execute_readonly
+from app.core.models import QuerySpec,Period
+from app.core.presentation import present
+from app.core.compiler import compile_sql
+from app.core.executor import execute_readonly
 from pathlib import Path
 
 class PresentationTests(unittest.TestCase):

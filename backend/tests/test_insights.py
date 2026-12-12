@@ -1,8 +1,8 @@
 import unittest
-from core.models import QuerySpec,Period
-from core.insights import analyze,summarize
-from core.compiler import compile_sql
-from core.executor import execute_readonly
+from app.core.models import QuerySpec,Period
+from app.core.insights import analyze,summarize
+from app.core.compiler import compile_sql
+from app.core.executor import execute_readonly
 from pathlib import Path
 class InsightsTests(unittest.TestCase):
     def spec(self,m='net_hiring',group=('site',),**kw): return QuerySpec((m,),Period.year(2025),group_by=group,**kw)

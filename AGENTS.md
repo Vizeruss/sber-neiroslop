@@ -8,7 +8,7 @@
 
 ## Что это за проект
 
-Кейс «Интеллектуальный ассистент HR-аналитики (ЕВРАЗ)» построен по механике «спасение легаси», и легаси здесь — процесс «заявка аналитику»: кадровые данные (численность, движение персонала, подразделения, грейды) лежат в корпоративном хранилище, руководитель или HR-специалист не может достать их сам без знания SQL и устройства базы, поэтому даже вопрос «сколько людей в подразделении X» оформляется заявкой и ждёт в очереди у аналитиков от 4 часов до нескольких дней, а каждое уточнение запускает цикл заново; BI-дашборды закрывают только заранее заданные отчёты, а обычный чат с языковой моделью придумывает несуществующие таблицы и колонки, и поэтому ключевая часть решения — семантический слой (описание схемы, справочников и методик расчёта), связывающий технические имена в базе с их бизнес-смыслом (в коде он разложен по `backend/core/catalog.py`, `backend/core/models.py` и `backend/textsql.SCHEMA`). Ассистент отвечает на вопрос, заданный обычным текстом, за секунды — таблицей, текстом или графиком — через GigaChat и Text-to-SQL, без заявки аналитику и без знания SQL; технически это FastAPI + SQLite на бэкенде и React 19 + Vite на фронтенде, GigaChat как LLM (опционально Gemini), данные **синтетические** (`backend/data/build.py`, seed 42), отчётный период 2023-01-01 … 2026-11-30, текучесть — прокси «все увольнения / среднемесячная численность × 100», а не официальная методика.
+Кейс «Интеллектуальный ассистент HR-аналитики (ЕВРАЗ)» построен по механике «спасение легаси», и легаси здесь — процесс «заявка аналитику»: кадровые данные (численность, движение персонала, подразделения, грейды) лежат в корпоративном хранилище, руководитель или HR-специалист не может достать их сам без знания SQL и устройства базы, поэтому даже вопрос «сколько людей в подразделении X» оформляется заявкой и ждёт в очереди у аналитиков от 4 часов до нескольких дней, а каждое уточнение запускает цикл заново; BI-дашборды закрывают только заранее заданные отчёты, а обычный чат с языковой моделью придумывает несуществующие таблицы и колонки, и поэтому ключевая часть решения — семантический слой (описание схемы, справочников и методик расчёта), связывающий технические имена в базе с их бизнес-смыслом (в коде он разложен по `backend/app/core/catalog.py`, `backend/app/core/models.py` и `backend/app/sql/llm_sql.SCHEMA`). Ассистент отвечает на вопрос, заданный обычным текстом, за секунды — таблицей, текстом или графиком — через GigaChat и Text-to-SQL, без заявки аналитику и без знания SQL; технически это FastAPI + SQLite на бэкенде и React 19 + Vite на фронтенде, GigaChat как LLM (опционально Gemini), данные **синтетические** (`backend/data/build.py`, seed 42), отчётный период 2023-01-01 … 2026-11-30, текучесть — прокси «все увольнения / среднемесячная численность × 100», а не официальная методика.
 
 ## Команды
 
@@ -18,7 +18,7 @@
 | Production-сборка фронтенда в `frontend/dist` | `npm run build` |
 | Полный прогон тестов | `npm test` |
 | Пересоздать БД (деструктивно) | `npm run db:build` |
-| Запуск API вручную | `cd backend; ..\.venv\Scripts\python.exe -m uvicorn api:app --reload` |
+| Запуск API вручную | `cd backend; ..\.venv\Scripts\python.exe -m uvicorn app.main:app --reload` |
 
 Перед сдачей задачи: `npm test` и `npm run build` должны проходить.
 
@@ -26,17 +26,17 @@
 
 | Задача | Файлы |
 | --- | --- |
-| Новый эндпоинт / код ошибки | `backend/api.py` |
-| Маршрутизация запроса, сборка ответа | `backend/core/service.py` |
-| Метрика, измерение, формат | `backend/core/models.py` → `backend/core/catalog.py` → `backend/core/compiler.py` |
-| Формат ответа, графики, предупреждения | `backend/core/presentation.py` |
-| Тексты выводов и факты | `backend/core/insights.py` |
-| Промпт и разбор намерения | `backend/core/llm_intent.py` |
-| Text-to-SQL и его валидация | `backend/textsql.py` |
-| Лимиты, таймауты, read-only | `backend/core/executor.py` |
-| Резервный режим | `backend/fallback.py` |
+| Новый эндпоинт / код ошибки | `backend/app/routers/`, `backend/app/schemas.py` |
+| Маршрутизация запроса, сборка ответа | `backend/app/core/service.py` |
+| Метрика, измерение, формат | `backend/app/core/models.py` → `backend/app/core/catalog.py` → `backend/app/core/compiler.py` |
+| Формат ответа, графики, предупреждения | `backend/app/core/presentation.py` |
+| Тексты выводов и факты | `backend/app/core/insights.py` |
+| Промпт и разбор намерения | `backend/app/core/llm_intent.py` |
+| Text-to-SQL и его валидация | `backend/app/sql/llm_sql.py` |
+| Лимиты, таймауты, read-only | `backend/app/core/executor.py` |
+| Резервный режим | `backend/app/fallback.py` |
 | Схема данных | `backend/data/build.py` |
-| Пути к базе, статике, `.env` | `backend/settings.py` |
+| Пути к базе, статике, `.env` | `backend/app/settings.py` |
 | Запуск и тесты монорепозитория | `package.json`, `scripts/dev.mjs`, `scripts/test.mjs` |
 | UI, страницы, состояние | `frontend/src/App.jsx` |
 | Рендер результатов, экспорт | `frontend/src/Results.jsx`, `frontend/src/utils.js` |
@@ -49,25 +49,25 @@
 4. **Соединение всегда read-only**: `?mode=ro` + `PRAGMA query_only=ON`.
 5. **Только представления** `workforce` и `hr_events` в запросах; базовые таблицы — лишь как следствие раскрытия view.
 6. **`employee_id` недоступен LLM-сгенерированному SQL.** В компиляторе он используется только внутри `COUNT(DISTINCT employee_id)`.
-7. **В логи не попадают** вопросы пользователя, ответы модели, ключи и SQL. Поля лога ограничены белым списком в `core/diagnostics.log_event`.
-8. **Не подменяйте недоступные метрики.** Нет данных о возрасте — значит отказ с объяснением (`core/catalog.unavailable_metric_message`), а не расчёт численности вместо него.
+7. **В логи не попадают** вопросы пользователя, ответы модели, ключи и SQL. Поля лога ограничены белым списком в `app.core.diagnostics.log_event`.
+8. **Не подменяйте недоступные метрики.** Нет данных о возрасте — значит отказ с объяснением (`app.core.catalog.unavailable_metric_message`), а не расчёт численности вместо него.
 9. **Лимиты сохраняются:** ≤ 100 строк и 2 с для свободного SQL, таймаут через `progress_handler`, ограничение размера ответа.
-10. **Ответы и подписи — на русском.** Метки метрик и методология живут в `core/catalog.CATALOG`.
+10. **Ответы и подписи — на русском.** Метки метрик и методология живут в `app.core.catalog.CATALOG`.
 
 ## Конвенции
 
-- Зависимости держим минимальными: Python — `requirements.txt`, JS — `package.json`. Новые библиотеки (особенно chart/UI) не добавляем без необходимости — графики рисуются inline-SVG.
+- Зависимости держим минимальными: Python — `backend/requirements.txt`, JS — `package.json`. Новые библиотеки (особенно chart/UI) не добавляем без необходимости — графики рисуются inline-SVG.
 - Контекст диалога stateless на сервере: клиент присылает `history`, сервер её валидирует и усекает. Локальное состояние — `localStorage`, ключ `evraz-v2-release`.
-- `metric_spec` в ответе — сериализованный `QuerySpec`; он должен оставаться декодируемым (`core.service.decode/encode`) и использоваться `/refresh` в приоритете над сырым `sql`.
+- `metric_spec` в ответе — сериализованный `QuerySpec`; он должен оставаться декодируемым (`app.core.service.decode/encode`) и использоваться `/refresh` в приоритете над сырым `sql`.
 - Тесты — `unittest`, без обращений к реальной LLM: подменяйте `completion`/`call_llm` заглушками (см. `backend/tests/test_analytics_integration.py`).
 - Меняя поведение, обновляйте `ARCHITECTURE.md` в том же изменении.
 
 ## Подводные камни
 
-- `metrics.py`, `planner.py`, `intent.py`, `dialogue.py` — **легаси**. Активный путь `/ask` их не использует; трогать только вместе с `backend/tests/test_routing_regressions.py`. `backend/api.py` импортирует `metrics`, но эти функции не вызываются.
-- Граница отчётного периода `2026-11-30` захардкожена в `backend/api.py`, `backend/core/catalog.py`, `backend/core/service.py`, `backend/core/presentation.py`, в промптах и в SQL-вью `hr_events` — при смене периода правьте все места.
-- Списки предприятий и подразделений продублированы в `backend/fallback.py`, `backend/planner.py`, `backend/textsql.SCHEMA`, `frontend/src/App.jsx`; источник истины — БД (`backend/core/service.domains`).
-- `backend/core/diagnostics.py` импортирует `httpx` напрямую, хотя в `backend/requirements.txt` его нет (приходит транзитивно с `gigachat`) — не удаляйте `gigachat` как «лишнюю» зависимость.
+- `metrics.py`, `planner.py`, `intent.py`, `dialogue.py` — **легаси**. Активный путь `/ask` их не использует; трогать только вместе с `backend/tests/test_routing_regressions.py`. `metrics` больше не импортируется активным кодом.
+- Граница отчётного периода `2026-11-30` захардкожена в `backend/app/routers/`, `backend/app/core/catalog.py`, `backend/app/core/service.py`, `backend/app/core/presentation.py`, в промптах и в SQL-вью `hr_events` — при смене периода правьте все места.
+- Списки предприятий и подразделений продублированы в `backend/app/fallback.py`, `backend/planner.py`, `backend/app/sql/llm_sql.SCHEMA`, `frontend/src/App.jsx`; источник истины — БД (`backend/app/core/service.domains`).
+- `backend/app/core/diagnostics.py` импортирует `httpx` напрямую, хотя в `backend/requirements.txt` его нет (приходит транзитивно с `gigachat`) — не удаляйте `gigachat` как «лишнюю» зависимость.
 - Аутентификации и CORS-политики нет: проект рассчитан на локальный запуск. Не публикуйте наружу без внешнего периметра.
 - `npm run db:build` удаляет `backend/data/hr.db` — не запускайте на данных, которые нужны.
-- Реальный GigaChat требует `GIGACHAT_CREDENTIALS` и файл `russian_trusted_root_ca_pem.crt` рядом с `backend/textsql.py` (путь вычисляется от `textsql.__file__`, TLS-проверка включена); без них — `LLMFailure(configuration)` и уход в резервный режим.
+- Реальный GigaChat требует `GIGACHAT_CREDENTIALS` и файл `russian_trusted_root_ca_pem.crt` рядом с `backend/app/sql/llm_sql.py` (путь вычисляется от `textsql.__file__`, TLS-проверка включена); без них — `LLMFailure(configuration)` и уход в резервный режим.
