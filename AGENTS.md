@@ -64,10 +64,10 @@
 
 ## Подводные камни
 
-- `metrics.py`, `planner.py`, `intent.py`, `dialogue.py` — **легаси**. Активный путь `/ask` их не использует; трогать только вместе с `backend/tests/test_routing_regressions.py`. `metrics` больше не импортируется активным кодом.
-- Граница отчётного периода `2026-11-30` захардкожена в `backend/app/routers/`, `backend/app/core/catalog.py`, `backend/app/core/service.py`, `backend/app/core/presentation.py`, в промптах и в SQL-вью `hr_events` — при смене периода правьте все места.
-- Списки предприятий и подразделений продублированы в `backend/app/fallback.py`, `backend/planner.py`, `backend/app/sql/llm_sql.SCHEMA`, `frontend/src/App.jsx`; источник истины — БД (`backend/app/core/service.domains`).
-- `backend/app/core/diagnostics.py` импортирует `httpx` напрямую, хотя в `backend/requirements.txt` его нет (приходит транзитивно с `gigachat`) — не удаляйте `gigachat` как «лишнюю» зависимость.
+- Легаси-модули (`metrics.py`, `planner.py`, `intent.py`, `dialogue.py`) **удалены**; `backend/tests/test_no_legacy_imports.py` не даёт вернуть их импорт в `backend/app`.
+- Граница отчётного периода задана один раз — `REPORT_START`/`REPORT_END` в `backend/app/settings.py`; каталог, компилятор, презентация, промпты и вью `hr_events` в `backend/data/build.py` берут даты оттуда.
+- Справочник предприятий и подразделений для кода — `backend/app/reference.py`; в `frontend/src/App.jsx` ещё остаётся копия, её снимает фаза 5. Источник истины — БД (`backend/app/core/service.domains`).
+- `backend/app/core/diagnostics.py` работает через `httpx`, который объявлен в `backend/requirements.txt` явно; `gigachat` остаётся обязательной зависимостью.
 - Аутентификации и CORS-политики нет: проект рассчитан на локальный запуск. Не публикуйте наружу без внешнего периметра.
 - `npm run db:build` удаляет `backend/data/hr.db` — не запускайте на данных, которые нужны.
-- Реальный GigaChat требует `GIGACHAT_CREDENTIALS` и файл `russian_trusted_root_ca_pem.crt` рядом с `backend/app/sql/llm_sql.py` (путь вычисляется от `textsql.__file__`, TLS-проверка включена); без них — `LLMFailure(configuration)` и уход в резервный режим.
+- Реальный GigaChat требует `GIGACHAT_CREDENTIALS` и файл `russian_trusted_root_ca_pem.crt` по пути `settings.CA_BUNDLE` (по умолчанию `backend/certs/`, переопределяется `GIGACHAT_CA_BUNDLE`); без них — `LLMFailure(configuration)` и уход в резервный режим.
