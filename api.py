@@ -9,7 +9,7 @@ from typing import Literal
 from datetime import date
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -138,18 +138,37 @@ class Ask(BaseModel):
 
 
 @app.post('/ask')
-def ask(body: Ask):
+def ask(body: Ask, response: Response):
     from core.service import ask as run_ask
     from core.executor import QueryRejected
+    from core.diagnostics import LLMFailure, begin_request, end_request, log_event
+    request_id, token = begin_request()
+    response.headers['X-Request-ID'] = request_id
+    log_event('request_start',route='ask')
     try:
         return run_ask(DB,body.question,body.history)
-    except QueryRejected:
+    except LLMFailure as exc:
+        log_event('fallback',route='fallback',stage=exc.stage,reason=exc.reason,outcome='started')
+        try:
+            result=fallback(body.question)
+        except (QueryRejected,UnsafeQuery) as fallback_error:
+            log_event('fallback',route='fallback',reason=getattr(fallback_error,'kind',getattr(fallback_error,'code','rejected')),outcome='rejected')
+            raise HTTPException(422,'Запрос не удалось безопасно выполнить.') from None
+        log_event('fallback',route='fallback',outcome='completed')
+        if result.get('clarification'):
+            return {'answer':result['clarification'],'mode_source':'fallback'}
+        return result
+    except (QueryRejected,UnsafeQuery):
+        log_event('request_error',route='ask',reason='sql_rejected')
         raise HTTPException(422,'SQL rejected')
     except ValueError:
+        log_event('request_error',route='ask',reason='invalid_parameters')
         return {'answer':'Не удалось интерпретировать параметры запроса. Уточните показатель, период и фильтры.'}
-    except Exception:
-        logger.exception('Analytics request failed')
+    except Exception as exc:
+        log_event('request_error',route='ask',reason='unexpected_error',error_type=type(exc).__name__)
         raise HTTPException(503,'LLM unavailable')
+    finally:
+        end_request(token)
 
 
 @app.get('/overview')
@@ -336,5 +355,5 @@ def refresh(body: Refresh):
         }
 
     except (UnsafeQuery, ValueError) as exc:
-        logger.warning('SQL rejected: %s', exc)
+        logger.warning('SQL rejected: %s', type(exc).__name__)
         raise HTTPException(422, 'SQL rejected')

@@ -14,6 +14,10 @@ def present(spec, columns, rows):
     records=[{k:v for k,v in zip(columns,r) if k!='scope'} for r in rows]
     fields=[{'field':d,'label':LABELS[d]} for d in dims]+[{'field':m,'label':CATALOG[m][0],'unit':CATALOG[m][1],'method':CATALOG[m][2]} for m in spec.metrics]
     requested=spec.format
+    if requested in ('bar','horizontal_bar','line','grouped_bar','pie') and not dims and len(spec.metrics)==1 and len(records)==1:
+        dims=('scope',)
+        records=[{'scope':'Итого',**records[0]}]
+        fields=[{'field':'scope','label':'Показатель'},*fields]
     kind=requested
     warnings=[]
     if kind=='auto':
