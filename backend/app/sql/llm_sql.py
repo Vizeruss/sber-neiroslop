@@ -11,6 +11,15 @@ from dotenv import load_dotenv
 from app.core.catalog import unavailable_metric_message
 from app.core.diagnostics import LLMFailure, call_llm, log_event
 from app.settings import DB_PATH, ENV_FILE, REPORT_END, REPORT_START
+from app.sql.policy import (
+    FUNCTIONS,
+    VIEWS,
+    SqlAuthorizer,
+    UnsafeQuery,
+    validate_generated_sql,
+)
+
+validate_sql = validate_generated_sql
 
 DB = DB_PATH
 
@@ -213,87 +222,6 @@ Headcount NEVER comes from hr_events. For RANK ties order only by the measured v
 """
 
 
-class UnsafeQuery(ValueError):
-    def __init__(self, message, code='invalid'):
-        super().__init__(message)
-        self.code = code
-
-
-VIEWS = {
-    "workforce",
-    "hr_events"
-}
-
-FUNCS = {
-    "count",
-    "sum",
-    "avg",
-    "min",
-    "max",
-    "round",
-    "coalesce",
-    "nullif",
-    "strftime",
-    "date",
-    "substr",
-    "cast",
-    "abs",
-    "total",
-    "like",
-    "lower",
-    "upper",
-    "printf",
-    "ifnull",
-    "length",
-    "trim",
-    "julianday",
-    "iif",
-    "rank", "dense_rank", "row_number", "lag", "lead",
-    "first_value", "last_value", "nth_value", "ntile",
-    "percent_rank", "cume_dist"
-}
-
-
-def validate_sql(sql):
-    forbidden = re.match(
-        r"\s*(INSERT|UPDATE|DELETE|REPLACE|DROP|ALTER|CREATE|ATTACH|DETACH|PRAGMA)\b",
-        sql,
-        re.I,
-    ) if isinstance(sql,str) else None
-    if forbidden:
-        raise UnsafeQuery("Read-only SELECT required", 'forbidden_operation')
-    if (
-        not isinstance(sql, str)
-        or len(sql.encode()) > 12000
-        or "\x00" in sql
-    ):
-        raise UnsafeQuery("Invalid SQL length", 'invalid_size')
-
-    if re.search(
-        r"\b(employees|employment_periods|events|sites|departments|grades|sqlite_\w+|employee_id)\b",
-        sql,
-        re.I
-    ):
-        raise UnsafeQuery("Restricted identifier", 'restricted_identifier')
-
-    # Direct table names are forbidden in FROM/JOIN, including quoted names.
-    if re.search(r"\b(?:FROM|JOIN)\s+(?:(?:main|temp)\s*\.\s*)?[\"`\[]?(?:employees|employment_periods|events|sites|departments|grades)\b", sql, re.I):
-        raise UnsafeQuery("Direct table access forbidden", 'restricted_identifier')
-
-    if not re.match(r"\s*(SELECT|WITH)\b", sql, re.I):
-        raise UnsafeQuery(
-            "Read-only SELECT required",
-            'invalid_shape',
-        )
-
-    if not re.search(
-        r"\b(count|sum|avg|min|max|total)\s*\(",
-        sql,
-        re.I
-    ):
-        raise UnsafeQuery("Aggregate required", 'not_aggregated')
-
-
 def execute(sql):
     validate_sql(sql)
     c = sqlite3.connect(
@@ -329,45 +257,10 @@ def execute(sql):
             1000
         )
 
-        expanded_tables = set()
-
-        def check_auth(action, a, b, db, source):
-            if action in (
-                sqlite3.SQLITE_SELECT,
-                sqlite3.SQLITE_RECURSIVE
-            ):
-                return sqlite3.SQLITE_OK
-
-            if action == sqlite3.SQLITE_READ:
-                if a in VIEWS and b == "employee_id":
-                    return sqlite3.SQLITE_DENY
-
-                if a in VIEWS or source in VIEWS:
-                    if source in VIEWS and a not in VIEWS:
-                        expanded_tables.add(a)
-                    return sqlite3.SQLITE_OK
-
-                if (
-                    a in {
-                        "sites",
-                        "departments",
-                        "employment_periods",
-                        "events"
-                    }
-                    and b == ""
-                    and db in (None, "main")
-                    and a in expanded_tables
-                ):
-                    return sqlite3.SQLITE_OK
-
-            if action == sqlite3.SQLITE_FUNCTION:
-                if (b or "").lower() in FUNCS:
-                    return sqlite3.SQLITE_OK
-
-            return sqlite3.SQLITE_DENY
+        authorizer = SqlAuthorizer()
 
         def auth(action, a, b, db, source):
-            decision = check_auth(action, a, b, db, source)
+            decision = authorizer(action, a, b, db, source)
             if decision == sqlite3.SQLITE_DENY:
                 import logging
                 logging.getLogger("uvicorn.error").warning(
