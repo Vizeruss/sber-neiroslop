@@ -21,6 +21,7 @@ export function Overview({
   year,
   site,
   department,
+  profile,
   onFilterChange,
   onInvestigate,
 }) {
@@ -38,6 +39,7 @@ export function Overview({
         year,
         site,
         department,
+        profile,
       })}`,
     )
       .then((result) => {
@@ -52,7 +54,7 @@ export function Overview({
     return () => {
       active = false;
     };
-  }, [year, site, department]);
+  }, [year, site, department, profile]);
 
   const yearItems = useMemo(
     () => meta.years.map((value) => ({ label: String(value), value: String(value) })),

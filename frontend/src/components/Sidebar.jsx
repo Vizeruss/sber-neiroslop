@@ -17,18 +17,24 @@ const nav = [
   ["dashboard", "Мой дашборд", DashboardIcon],
   ["reports", "Отчёты", FileIcon],
 ];
+const demoProfiles = [
+  ["hr_director", "HR-директор"],
+  ["repair_manager", "Руководитель ремонта"],
+  ["maintenance_manager", "Руководитель обслуживания"],
+];
 
 export function Sidebar({
-  state,
+  chats,
+  currentChat,
   page,
   menuOpen,
+  profile,
+  onProfile,
   onPage,
   onNewChat,
   onSwitchChat,
   onDeleteChat,
 }) {
-  const currentChat = state.chats.find((chat) => chat.id === state.currentId);
-
   return (
     <>
       {menuOpen && (
@@ -79,7 +85,7 @@ export function Sidebar({
         <div className="sidebar__section">
           <div className="sidebar__label">История диалогов</div>
           <div className="history-list">
-            {state.chats.map((chat) => (
+            {chats.map((chat) => (
               <div
                 className={`history-item ${chat.id === currentChat?.id ? "selected" : ""}`}
                 key={chat.id}
@@ -106,7 +112,23 @@ export function Sidebar({
             ))}
           </div>
         </div>
-        <div className="sidebar__footer">HR-партнёр · Рабочая область</div>
+        <div className="sidebar__footer">
+          <label className="profile-label" htmlFor="demo-profile">
+            Демо-профиль (не авторизация)
+          </label>
+          <select
+            id="demo-profile"
+            className="profile-select"
+            value={profile}
+            onChange={(event) => onProfile(event.target.value)}
+          >
+            {demoProfiles.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
       </aside>
     </>
   );

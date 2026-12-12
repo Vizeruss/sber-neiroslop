@@ -169,6 +169,21 @@
   font-size: var(--ui-text-xs);
 }
 
+.profile-label {
+  display: block;
+  margin-bottom: var(--ui-space-2);
+}
+
+.profile-select {
+  width: 100%;
+  min-height: 38px;
+  padding: 0 var(--ui-space-2);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+}
+
 /* Topbar and content */
 
 .main {

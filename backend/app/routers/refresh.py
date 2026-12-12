@@ -14,6 +14,7 @@ from fastapi import APIRouter, HTTPException
 from app import settings
 from app.agent.tools.verified import NAMES, run
 from app.schemas import Refresh
+from app.semantic.access import profile_scope
 from app.semantic.executor import result
 
 logger = logging.getLogger('uvicorn.error')
@@ -32,6 +33,7 @@ VERIFIED_METRICS = {
 @router.post('/refresh')
 def refresh(body: Refresh):
     try:
+        access_scope = profile_scope(body.profile)
         spec = body.metric_spec or {}
         if spec.get('metric') in VERIFIED_METRICS:
             years = spec.get('years', [])
@@ -51,8 +53,12 @@ def refresh(body: Refresh):
                 + ' '.join(sites)
                 + (' по предприятиям' if spec.get('group') else '')
             )
-            return run(question)
-        return result(body.sql, params=body.parameters)
+            return run(question, access_scope=access_scope)
+        return result(
+            body.sql,
+            params=body.parameters,
+            access_scope=access_scope,
+        )
 
     except (ValueError, sqlite3.Error):
         logger.warning('SQL rejected')

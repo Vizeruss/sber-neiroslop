@@ -22,6 +22,11 @@ from app.agent.prompts import (
 )
 from app.agent.tools.intent import parse_intent
 from app.agent.tools.planner import create_plan, validate_model_sql
+from app.semantic.access import (
+    access_denied,
+    access_denial_answer,
+    profile_scope,
+)
 from app.semantic.executor import result
 
 UNAVAILABLE_AGGREGATE_ANSWER = (
@@ -80,13 +85,18 @@ def _parse_envelope(raw):
     return response_plan
 
 
-def ask(question, history):
+def ask(question, history, *, profile="hr_director"):
+    access_scope = profile_scope(profile)
     answer = refusal(question)
     if answer:
         return {"answer": answer}
+    if access_denied(question, None, access_scope):
+        return {"answer": access_denial_answer()}
 
     safe_history, previous = read_history(history)
     intent = parse_intent(question, previous)
+    if access_denied(question, intent, access_scope):
+        return {"answer": access_denial_answer()}
     if intent.get("clarification"):
         return {"answer": intent["clarification"]}
 
@@ -103,6 +113,7 @@ def ask(question, history):
             intent=plan["intent"],
             methodology=plan["methodology"],
             column_labels=plan["columns"],
+            access_scope=access_scope,
         )
         if plan.get("add_changes"):
             response = _add_comparison_changes(response)
@@ -112,9 +123,20 @@ def ask(question, history):
         return {"answer": UNAVAILABLE_AGGREGATE_ANSWER}
 
     payload = build_payload(question, safe_history, intent, plan_missing=not plan)
+    if access_scope.direction_type is not None:
+        payload["required_intent"]["access_scope"] = {
+            "direction_type": access_scope.direction_type,
+        }
+    system_prompt = SYSTEM_PROMPT
+    if access_scope.direction_type is not None:
+        system_prompt += (
+            "\nРоль — руководитель направления. Для всех фактов применяй только "
+            f"официальный тип подразделения {access_scope.direction_type}. "
+            "Не возвращай данные другого направления."
+        )
     for attempt in range(1, 3):
         try:
-            response_plan = _parse_envelope(gigachat_completion(SYSTEM_PROMPT, payload))
+            response_plan = _parse_envelope(gigachat_completion(system_prompt, payload))
             mode = response_plan.get("mode")
             if mode in ("clarify", "refuse", "conversation"):
                 answer = response_plan.get("answer")
@@ -138,6 +160,7 @@ def ask(question, history):
                     "SQL GigaChat проверен на соответствие показателю, периоду, "
                     "фильтрам и уровню группировки."
                 ),
+                access_scope=access_scope,
             )
             log_event("sql_generation", outcome="valid", attempt=attempt)
             return response

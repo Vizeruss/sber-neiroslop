@@ -4,20 +4,29 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+Profile = Literal[
+    'hr_director',
+    'repair_manager',
+    'maintenance_manager',
+]
+
 
 class Ask(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     history: list[str] = Field(default_factory=list, max_length=30)
+    profile: Profile = 'hr_director'
 
 
 class Refresh(BaseModel):
     metric_spec: dict | None = None
     parameters: list = Field(default_factory=list, max_length=100)
     sql: str = Field(min_length=1, max_length=12000)
+    profile: Profile = 'hr_director'
 
 
 class DialogCreate(BaseModel):
     title: str = Field(default='Новый диалог', min_length=1, max_length=200)
+    profile: Profile = 'hr_director'
 
 
 class DialogMessageCreate(BaseModel):
@@ -25,6 +34,7 @@ class DialogMessageCreate(BaseModel):
 
     kind: Literal['user', 'agent'] = Field(default='user', alias='type')
     message: str = Field(default='', max_length=20000)
+    profile: Profile = 'hr_director'
 
     model_config = ConfigDict(populate_by_name=True)
 

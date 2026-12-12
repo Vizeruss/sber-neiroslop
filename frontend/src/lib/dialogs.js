@@ -4,11 +4,11 @@ export function listDialogs() {
   return api("/prod/dialogs");
 }
 
-export function createDialog(title) {
+export function createDialog(title, profile = "hr_director") {
   return api("/prod/dialogs", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ title }),
+    body: JSON.stringify({ title, profile }),
   });
 }
 
@@ -16,10 +16,16 @@ export function dialogMessages(dialogId) {
   return api(`/prod/dialog/${dialogId}`);
 }
 
-export function appendMessage(dialogId, type, message) {
+export function appendMessage(
+  dialogId,
+  type,
+  message,
+  profile = "hr_director",
+) {
   const body = new FormData();
   body.append("type", type);
   body.append("message", message);
+  body.append("profile", profile);
   return api(`/prod/dialog/${dialogId}/messages`, { method: "POST", body });
 }
 

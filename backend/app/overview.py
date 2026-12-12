@@ -14,7 +14,7 @@ from app import settings
 from app.semantic.source import connect
 
 
-def build_overview(year, site='', department=''):
+def build_overview(year, site='', department='', access_scope=None):
     if not settings.OFFICIAL_START.year <= year <= settings.OFFICIAL_END.year:
         raise ValueError('unsupported_year')
 
@@ -28,7 +28,7 @@ def build_overview(year, site='', department=''):
             where += f' AND p.{column}=?'
             args.append(value)
 
-    with connect() as connection:
+    with connect(access_scope=access_scope) as connection:
         trend = []
         voluntary_dismissals = 0
 

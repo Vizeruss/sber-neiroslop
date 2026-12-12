@@ -127,6 +127,7 @@ async def append_message(
             str(dialog_id),
             message.sort,
             message.message,
+            body.profile,
         )
     return _message(message)
 

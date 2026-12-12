@@ -10,7 +10,12 @@ export function createInitialState() {
     console.error("Не удалось прочитать сохранённые данные", error);
   }
 
-  const reports = Array.isArray(saved.reports) ? saved.reports : [];
+  const reports = (Array.isArray(saved.reports) ? saved.reports : []).map(
+    (report) => ({
+      ...report,
+      profile: report.profile || "hr_director",
+    }),
+  );
 
   return {
     reports,
@@ -20,6 +25,10 @@ export function createInitialState() {
     chats: [],
     currentId: null,
     lastDialogId: typeof saved.current === "string" ? saved.current : null,
+    dialogProfiles:
+      saved.dialogProfiles && typeof saved.dialogProfiles === "object"
+        ? saved.dialogProfiles
+        : {},
   };
 }
 
@@ -32,6 +41,7 @@ export function saveState(state) {
         reports: state.reports,
         pins: state.pins.map((report) => state.reports.indexOf(report)),
         current: current && !current.draft ? current.id : null,
+        dialogProfiles: state.dialogProfiles,
       }),
     );
   } catch (error) {

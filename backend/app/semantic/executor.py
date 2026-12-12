@@ -10,7 +10,8 @@ import re
 import sqlite3
 import time
 
-from .source import connect
+from .access import assert_sql_access
+from .source import access_authorizer, connect
 
 BLOCKED = {"d_emp", "f_assign"}
 SAFE_AGGREGATE_COLUMNS = {
@@ -29,7 +30,9 @@ SAFE_FUNCTIONS = {
 }
 
 
-def execute(sql, params=(), safe_aggregate=False):
+def execute(sql, params=(), safe_aggregate=False, access_scope=None):
+    if access_scope is not None:
+        assert_sql_access(sql, access_scope)
     if (
         not isinstance(sql, str)
         or len(sql.encode("utf-8")) > 12000
@@ -38,15 +41,22 @@ def execute(sql, params=(), safe_aggregate=False):
     ):
         raise ValueError("Разрешены только запросы SELECT/WITH")
 
-    with connect() as connection:
+    with connect(access_scope=access_scope) as connection:
+        connection.set_authorizer(None)
         tables = {
             row[0]
             for row in connection.execute(
-                "SELECT name FROM sqlite_master WHERE type IN ('table','view')"
+                """SELECT name FROM sqlite_master WHERE type IN ('table','view')
+                   UNION ALL
+                   SELECT name FROM sqlite_temp_master
+                   WHERE type IN ('table','view')"""
             )
         }
+        scope_authorize = access_authorizer(access_scope)
 
-        def authorize(action, table, column, *_):
+        def authorize(action, table, column, database, source):
+            if scope_authorize(action, table, column, database, source) == sqlite3.SQLITE_DENY:
+                return sqlite3.SQLITE_DENY
             if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_RECURSIVE):
                 return sqlite3.SQLITE_OK
             if action == sqlite3.SQLITE_READ:
@@ -91,8 +101,14 @@ def result(
     intent=None,
     methodology=None,
     column_labels=None,
+    access_scope=None,
 ):
-    response = execute(sql, params, safe_aggregate=safe_aggregate)
+    response = execute(
+        sql,
+        params,
+        safe_aggregate=safe_aggregate,
+        access_scope=access_scope,
+    )
     rows = response["rows"]
     if column_labels and len(column_labels) == len(response["columns"]):
         response["columns"] = list(column_labels)

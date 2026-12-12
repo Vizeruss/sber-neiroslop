@@ -23,11 +23,19 @@ def ask(body: Ask, response: Response):
     log_event('request_start', route='ask')
 
     try:
-        return official_ask(body.question, body.history)
+        return official_ask(
+            body.question,
+            body.history,
+            profile=body.profile,
+        )
 
     except LLMFailure as exc:
         log_event('request_error', route='ask', stage=exc.stage, reason=exc.reason)
-        return fallback_official(body.question, body.history)
+        return fallback_official(
+            body.question,
+            body.history,
+            profile=body.profile,
+        )
 
     except Exception as exc:
         log_event(

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { api, getRequestError } from "./lib/api.js";
 import {
   appendMessage,
@@ -10,6 +10,10 @@ import {
   responseText,
 } from "./lib/dialogs.js";
 import { createInitialState, saveState, uid } from "./lib/state.js";
+import {
+  isProfileRequestCurrent,
+  itemsForProfile,
+} from "./profileState.mjs";
 import { autoMode } from "./Results.jsx";
 import {
   Badge,
@@ -24,9 +28,10 @@ import { Overview } from "./components/Overview.jsx";
 import { ReportsView } from "./components/ReportsView.jsx";
 import { Dashboard } from "./components/Dashboard.jsx";
 
-const draftChat = () => ({
+const draftChat = (profile = "hr_director") => ({
   id: `draft-${uid()}`,
   title: "Новый диалог",
+  profile,
   messages: [],
   loaded: true,
   loading: false,
@@ -46,9 +51,14 @@ export default function App() {
   const [dialogsLoading, setDialogsLoading] = useState(true);
   const [dialogsError, setDialogsError] = useState("");
   const [deleteTarget, setDeleteTarget] = useState(null);
-  const currentChat = state.chats.find(
-    (chat) => chat.id === state.currentId,
-  );
+  const [profile, setProfile] = useState("hr_director");
+  const profileRef = useRef(profile);
+  const profileChats = itemsForProfile(state.chats, profile);
+  const profileReports = itemsForProfile(state.reports, profile);
+  const profilePins = itemsForProfile(state.pins, profile);
+  const currentChat =
+    profileChats.find((chat) => chat.id === state.currentId) ||
+    profileChats[0];
 
   useEffect(() => {
     saveState(state);
@@ -95,12 +105,16 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    const startDraft = () => {
-      const draft = draftChat();
+    const startDraft = (profile = "hr_director") => {
+      const draft = draftChat(profile);
       setState((previous) =>
-        previous.chats.length
+        itemsForProfile(previous.chats, profile).length
           ? previous
-          : { ...previous, chats: [draft], currentId: draft.id },
+          : {
+              ...previous,
+              chats: [draft, ...previous.chats],
+              currentId: draft.id,
+            },
       );
     };
     listDialogs()
@@ -112,15 +126,22 @@ export default function App() {
         }
         const chats = dialogs.map((dialog) => ({
           ...dialog,
+          profile:
+            state.dialogProfiles[dialog.id] || "hr_director",
           messages: [],
           loaded: false,
           loading: false,
           draft: false,
         }));
+        const hrChats = itemsForProfile(chats, "hr_director");
         const currentId =
-          chats.find((chat) => chat.id === state.lastDialogId)?.id ??
+          hrChats.find((chat) => chat.id === state.lastDialogId)?.id ??
+          hrChats[0]?.id ??
           chats[0].id;
         setState((previous) => ({ ...previous, chats, currentId }));
+        if (!itemsForProfile(chats, "hr_director").length) {
+          startDraft();
+        }
         loadMessages(currentId);
       })
       .catch(() => {
@@ -150,6 +171,26 @@ export default function App() {
     setMenuOpen(false);
   };
 
+  const changeProfile = (nextProfile) => {
+    profileRef.current = nextProfile;
+    setProfile(nextProfile);
+    setState((previous) => {
+      const scopedChats = itemsForProfile(previous.chats, nextProfile);
+      if (scopedChats.length) {
+        return {
+          ...previous,
+          currentId: scopedChats[0].id,
+        };
+      }
+      const draft = draftChat(nextProfile);
+      return {
+        ...previous,
+        chats: [draft, ...previous.chats],
+        currentId: draft.id,
+      };
+    });
+  };
+
   const newChat = () => {
     if (
       !currentChat ||
@@ -158,7 +199,7 @@ export default function App() {
       changePage("chat");
       return;
     }
-    const draft = draftChat();
+    const draft = draftChat(profile);
     setState((previous) => ({
       ...previous,
       chats: [draft, ...previous.chats],
@@ -201,13 +242,23 @@ export default function App() {
       }
     }
     setState((previous) => {
-      const chats = previous.chats.filter((item) => item.id !== id);
-      const remaining = chats.length ? chats : [draftChat()];
+      const remaining = previous.chats.filter((item) => item.id !== id);
+      let scopedChats = itemsForProfile(remaining, profile);
+      if (!scopedChats.length) {
+        const draft = draftChat(profile);
+        remaining.push(draft);
+        scopedChats = [draft];
+      }
+      const dialogProfiles = { ...previous.dialogProfiles };
+      delete dialogProfiles[id];
       return {
         ...previous,
         chats: remaining,
+        dialogProfiles,
         currentId:
-          previous.currentId === id ? remaining[0].id : previous.currentId,
+          previous.currentId === id
+            ? scopedChats[0].id
+            : previous.currentId,
       };
     });
   };
@@ -228,6 +279,7 @@ export default function App() {
     const chat = currentChat;
     if (busy || !question.trim() || !chat || chat.loading) return;
     const text = question.trim();
+    const requestProfile = profile;
     const messageId = uid();
     const history = chat.messages
       .filter((message) => message.r || message.answer)
@@ -268,13 +320,17 @@ export default function App() {
     let serverHandlesReply = false;
     try {
       if (chat.draft) {
-        const created = await createDialog(text.slice(0, 55));
+        const created = await createDialog(text.slice(0, 55), requestProfile);
         dialogId = created.id;
         setDialogsError("");
         setState((previous) => ({
           ...previous,
           currentId:
             previous.currentId === chat.id ? created.id : previous.currentId,
+          dialogProfiles: {
+            ...previous.dialogProfiles,
+            [created.id]: requestProfile,
+          },
           chats: previous.chats.map((item) =>
             item.id === chat.id
               ? {
@@ -289,7 +345,12 @@ export default function App() {
           ),
         }));
       }
-      const saved = await appendMessage(dialogId, "user", text);
+      const saved = await appendMessage(
+        dialogId,
+        "user",
+        text,
+        requestProfile,
+      );
       // Новый /prod сам дописывает ответ агента в фоне; второй запрос дал бы дубль.
       serverHandlesReply = saved?.status === "pending";
     } catch {
@@ -307,8 +368,17 @@ export default function App() {
       const response = await api("/ask", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: text, history }),
+        body: JSON.stringify({
+          question: text,
+          history,
+          profile: requestProfile,
+        }),
       });
+      if (
+        !isProfileRequestCurrent(requestProfile, profileRef.current)
+      ) {
+        return;
+      }
       let savedText;
       if (response.answer || response.clarification) {
         savedText = response.answer || response.clarification;
@@ -316,6 +386,7 @@ export default function App() {
       } else {
         const report = {
           ...response,
+          profile: requestProfile,
           mode: ["text", "chart", "table"].includes(response.format)
             ? response.format
             : autoMode(response),
@@ -342,7 +413,12 @@ export default function App() {
       }
       if (!serverHandlesReply) {
         try {
-          await appendMessage(dialogId, "agent", savedText);
+          await appendMessage(
+            dialogId,
+            "agent",
+            savedText,
+            requestProfile,
+          );
         } catch {
           updateMessage(messageId, {
             historyError: "Ответ не сохранён в истории диалога.",
@@ -350,6 +426,11 @@ export default function App() {
         }
       }
     } catch (error) {
+      if (
+        !isProfileRequestCurrent(requestProfile, profileRef.current)
+      ) {
+        return;
+      }
       updateMessage(messageId, {
         pending: false,
         error: getRequestError(error),
@@ -390,18 +471,30 @@ export default function App() {
 
   const movePin = (report, direction) => {
     setState((previous) => {
-      const index = previous.pins.indexOf(report);
+      const scopedPins = itemsForProfile(previous.pins, profile);
+      const index = scopedPins.indexOf(report);
       const nextIndex = index + direction;
-      if (index < 0 || nextIndex < 0 || nextIndex >= previous.pins.length) {
+      if (
+        index < 0 ||
+        nextIndex < 0 ||
+        nextIndex >= scopedPins.length
+      ) {
         return previous;
       }
       const pins = [...previous.pins];
-      [pins[index], pins[nextIndex]] = [pins[nextIndex], pins[index]];
+      const currentIndex = pins.indexOf(report);
+      const nextReport = scopedPins[nextIndex];
+      const nextReportIndex = pins.indexOf(nextReport);
+      [pins[currentIndex], pins[nextReportIndex]] = [
+        pins[nextReportIndex],
+        pins[currentIndex],
+      ];
       return { ...previous, pins };
     });
   };
 
   const refreshReport = async (report, quiet = false) => {
+    const requestProfile = report.profile || "hr_director";
     try {
       const refreshed = await api("/refresh", {
         method: "POST",
@@ -410,14 +503,25 @@ export default function App() {
           sql: report.sql,
           metric_spec: report.metric_spec,
           parameters: report.parameters,
+          profile: requestProfile,
         }),
       });
+      if (
+        !isProfileRequestCurrent(requestProfile, profileRef.current)
+      ) {
+        return false;
+      }
       replaceReport(report, {
         ...refreshed,
         refreshed: new Date().toISOString(),
       });
       return true;
     } catch {
+      if (
+        !isProfileRequestCurrent(requestProfile, profileRef.current)
+      ) {
+        return false;
+      }
       if (!quiet) {
         toast.error({
           title: "Не удалось обновить показатель",
@@ -429,7 +533,7 @@ export default function App() {
   };
 
   const refreshAll = async () => {
-    const snapshot = [...state.pins];
+    const snapshot = [...profilePins];
     const results = [];
     for (const report of snapshot) {
       results.push(await refreshReport(report, true));
@@ -460,9 +564,12 @@ export default function App() {
   return (
     <div className={`app-shell ${menuOpen ? "menu-open" : ""}`}>
       <Sidebar
-        state={state}
+        chats={profileChats}
+        currentChat={currentChat}
         page={page}
         menuOpen={menuOpen}
+        profile={profile}
+        onProfile={changeProfile}
         onPage={changePage}
         onNewChat={newChat}
         onSwitchChat={switchChat}
@@ -502,6 +609,7 @@ export default function App() {
           {page === "overview" && (
             <Overview
               {...filters}
+              profile={profile}
               onFilterChange={(changes) =>
                 setFilters((previous) => ({ ...previous, ...changes }))
               }
@@ -510,7 +618,7 @@ export default function App() {
           )}
           {page === "dashboard" && (
             <Dashboard
-              pins={state.pins}
+              pins={profilePins}
               onRefreshAll={refreshAll}
               onOpenChat={() => changePage("chat")}
               onCardProps={(report) => cardProps(report, true)}
@@ -518,7 +626,7 @@ export default function App() {
           )}
           {page === "reports" && (
             <ReportsView
-              reports={state.reports}
+              reports={profileReports}
               onCardProps={(report) => cardProps(report)}
             />
           )}

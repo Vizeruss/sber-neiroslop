@@ -8,6 +8,8 @@
 from fastapi import APIRouter, HTTPException
 
 from app import settings
+from app.schemas import Profile
+from app.semantic.access import profile_scope
 from app.semantic.executor import execute
 
 router = APIRouter()
@@ -31,7 +33,9 @@ def analytics(
     year: int = settings.OFFICIAL_END.year,
     site: str = '',
     group: str | None = None,
+    profile: Profile = 'hr_director',
 ):
+    access_scope = profile_scope(profile)
     if not settings.OFFICIAL_START.year <= year <= settings.OFFICIAL_END.year:
         raise HTTPException(400, 'Unsupported year')
     if group is not None and group not in DIMENSIONS:
@@ -66,7 +70,7 @@ def analytics(
         + (f' GROUP BY {dimension} ORDER BY {dimension}' if dimension else '')
     )
 
-    result = execute(sql, params)
+    result = execute(sql, params, access_scope=access_scope)
 
     return {
         'metric': metric,

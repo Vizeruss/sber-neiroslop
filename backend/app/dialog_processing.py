@@ -44,13 +44,19 @@ def answer_text(response):
     return '\n'.join(lines)[:MAX_REPLY_LENGTH]
 
 
-def process_message(dialog_id, sort, question):
+def process_message(dialog_id, sort, question, profile='hr_director'):
     """Ответить на сохранённый вопрос и дописать ответ в диалог."""
     try:
         try:
-            response = ask(question, [])
+            if profile == 'hr_director':
+                response = ask(question, [])
+            else:
+                response = ask(question, [], profile=profile)
         except LLMFailure:
-            response = fallback_official(question, [])
+            if profile == 'hr_director':
+                response = fallback_official(question, [])
+            else:
+                response = fallback_official(question, [], profile=profile)
         reply = answer_text(response)
     except Exception as exc:
         log_event(

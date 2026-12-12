@@ -4,7 +4,7 @@ import re
 from app.semantic.source import connect
 
 NAMES={'ТМК':'Тагильский металлургический комбинат','СМК':'Сибирский металлургический комбинат','УГОК':'Уральский горно-обогатительный комбинат','СУК':'Сибирская угольная компания','УРК':'Уральская ремонтная компания','УК':'Управляющая компания'}
-def run(q, previous=None):
+def run(q, previous=None, access_scope=None):
     s=q.lower(); prev=previous or {}; follow=bool(re.match(r'\s*(а теперь|теперь|оставь|а за|сделай|покажи график)',s))
     years=[int(x) for x in re.findall(r'\b20\d\d\b',s)] or (prev.get('years',[2026]) if follow else [2026])
     sites=[v for k,v in NAMES.items() if re.search(r'\b'+k+r'\b',q,re.I) or v.lower() in s] or (prev.get('sites',[]) if follow else [])
@@ -34,7 +34,8 @@ def run(q, previous=None):
             sql=f'''SELECT {dim},SUM(CASE WHEN m.mv_type='HIRE' THEN 1 ELSE 0 END),SUM(CASE WHEN m.mv_type='TERM' THEN 1 ELSE 0 END) FROM f_move m JOIN v_org_path p ON p.ou_id=CASE WHEN m.mv_type='HIRE' THEN m.ou_to ELSE m.ou_from END WHERE m.mv_type IN ('HIRE','TERM') AND m.mv_dt BETWEEN ? AND ?{where} GROUP BY 1 ORDER BY 1'''; params=[start,end,*sites]; cols=['Предприятие','Принято','Уволено']; method='События HIRE по ou_to, TERM по ou_from.'
         else:
             sql=f'''SELECT {dim},SUM(h.hc),ROUND(100.0*SUM(h.hc)/(SELECT SUM(hc) FROM f_hc_month WHERE rep_dt=?),2) FROM f_hc_month h JOIN v_org_path p ON p.ou_id=h.ou_id WHERE h.rep_dt=?{where} GROUP BY 1 ORDER BY 2 DESC'''; params=[end,end,*sites]; cols=['Предприятие','Численность','Доля, %']; method='Численность предприятия / общая численность компании × 100.'
-        with connect() as c: data=[list(r) for r in c.execute(sql,params)]
+        with connect(access_scope=access_scope) as c:
+            data=[list(r) for r in c.execute(sql,params)]
         rows.extend([[y,*r] for r in data] if len(years)>1 else data); sqls.append(sql); allparams.append(params)
     if len(years)>1: cols=['Год',*cols]
     summary='Нет доступных групп.' if not rows else 'Период: '+', '.join(map(str,years))+'. '+method
