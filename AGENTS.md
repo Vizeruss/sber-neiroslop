@@ -39,7 +39,8 @@
 | Пути к базе, статике, `.env` | `backend/app/settings.py` |
 | Запуск и тесты монорепозитория | `package.json`, `scripts/dev.mjs`, `scripts/test.mjs` |
 | UI, страницы, состояние | `frontend/src/App.jsx` |
-| Рендер результатов, экспорт | `frontend/src/Results.jsx`, `frontend/src/utils.js` |
+| Компоненты страниц | `frontend/src/components/` |
+| Рендер результатов, экспорт | `frontend/src/Results.jsx`, `frontend/src/lib/export.js` |
 
 ## Инварианты, которые нельзя ломать
 
