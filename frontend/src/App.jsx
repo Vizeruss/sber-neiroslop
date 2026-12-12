@@ -56,7 +56,10 @@ function Sidebar({ state, page, menuOpen, onPage, onNewChat, onSwitchChat, onRen
           onClick={() => onPage(page)}
         />
       )}
-      <aside className={`sidebar ${menuOpen ? "sidebar-open" : ""}`}>
+      <aside
+        id="primary-sidebar"
+        className={`sidebar ${menuOpen ? "sidebar-open" : ""}`}
+      >
         <div className="brand">
           <span className="mark" aria-hidden="true">
             <i />
@@ -451,6 +454,15 @@ export default function App() {
     saveState(state);
   }, [state]);
 
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") setMenuOpen(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [menuOpen]);
+
   const changePage = (nextPage) => {
     setPage(nextPage);
     setMenuOpen(false);
@@ -729,7 +741,9 @@ export default function App() {
         <header className="topbar">
           <button
             className="menu-button"
-            aria-label="Открыть меню"
+            aria-label={menuOpen ? "Закрыть меню" : "Открыть меню"}
+            aria-expanded={menuOpen}
+            aria-controls="primary-sidebar"
             onClick={() => setMenuOpen((open) => !open)}
           >
             ☰
