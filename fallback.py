@@ -1,7 +1,10 @@
 import re
 from textsql import execute
+from core.catalog import unavailable_metric_message
 
 def fallback(q):
+ unsupported=unavailable_metric_message(q)
+ if unsupported:return {'clarification':unsupported}
  l=q.lower(); years=re.findall(r'\b20\d{2}\b',l)
  if len(set(years))>1 or re.search(r'сравн|текуч|динамик|по месяц|причин|удал|изменить|drop|delete|update|^(а |теперь|только|за )',l): return {'clarification':'Резервный режим: задайте самостоятельный вопрос о численности, приёме, увольнениях, переводах или изменениях грейдов за один год.'}
  y=int(years[0]) if years else 2026

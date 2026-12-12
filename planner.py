@@ -1,6 +1,7 @@
 import re,json,calendar
 from datetime import date
 from metrics import turnover_plan, METHOD, describe
+from core.catalog import unavailable_metric_message
 START=2023; END=2026
 SITES=['НТМК','ЗСМК','Качканарский ГОК']; DEPS=['Производство','Ремонт','Логистика','Администрация','IT']
 LABEL={'headcount':'Численность','hire':'Найм','dismissal':'Увольнения','transfer':'Переводы','grade_change':'Изменения грейда','turnover':'Текучесть (%)'}
@@ -15,6 +16,7 @@ def previous(history):
  return None,{}
 def resolve(q,old):
  q=q.lower().replace('ё','е'); s=dict(old or {'metric':'headcount','years':[2026],'group':'total','format':'text','site':None,'department':None,'grade':None})
+ if unavailable_metric_message(q): return None
  if re.search(r'откуда|источник|почему.*2015|какие.*данные|что.*умеешь|привет|как.*рассчитыва',q): return {'answer':'Источник — синтетическая SQLite БД. Отчётный период: январь 2023 — ноябрь 2026. Более ранняя история трудоустройства нужна для расчёта численности. Текучесть: все увольнения / среднее численности на конец месяца × 100. Реальных кадровых данных ЕВРАЗ нет.'}
  # Route composite or ranking requests to the LLM before choosing a metric.
  if re.search(r'\bтоп\b|наибольш|наименьш|максим|миним|больше всего|меньше всего|разниц|сальдо|баланс|отсортир|по убыванию|по возрастанию|рейтинг|\b(?:три|пять|десять|первые|последние)\s+подразделен',q): return None
@@ -41,6 +43,7 @@ def resolve(q,old):
  for p,f in [('график|диаграмм','chart'),('таблиц','table'),('текст','text')]:
   if re.search(p,q):s['format']=f
  if not old and s['group'] not in ('total','month') and not re.search('текст|график|диаграмм',q):s['format']='table'
+ if 'сравн' in q and len(s['years'])==2 and not re.search(r'таблиц|текст',q):s['format']='chart'
  return s
 
 def plan(s):

@@ -7,6 +7,7 @@ import time
 import urllib.request
 import urllib.error
 from pathlib import Path
+from core.catalog import unavailable_metric_message
 
 DB = Path(__file__).with_name("hr.db")
 
@@ -57,6 +58,10 @@ Available departments:
 - Логистика
 - Администрация
 - IT
+
+The available views do not contain age, date_of_birth, or birth_date.
+Never estimate age from another field or substitute headcount for age.
+For age-related questions, return a clarification that the required data is unavailable.
 
 Return aggregate data only.
 Never reference employee_id.
@@ -522,6 +527,15 @@ def analyze_result(question, title, result):
 
 
 def generate(question, history):
+    clarification = unavailable_metric_message(question)
+    if clarification:
+        return {
+            "sql": None,
+            "title": "",
+            "clarification": clarification,
+            "format": "text",
+        }
+
     provider = os.getenv(
         "LLM_PROVIDER",
         "gigachat"

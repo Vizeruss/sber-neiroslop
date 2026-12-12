@@ -1,6 +1,7 @@
 from dataclasses import asdict
 from datetime import date
 import json
+import re
 from .models import QuerySpec,Period,Filters
 from .context import ContextManager
 from .llm_intent import interpret,apply_intent
@@ -10,6 +11,22 @@ from .presentation import present
 from .insights import analyze,summarize
 
 DEFAULT=QuerySpec(('headcount',),Period.year(2026),include_summary=True)
+
+def annual_turnover_comparison(question):
+    normalized=question.lower().replace('ё','е')
+    if not re.search(r'текуч|коэффициент\s+увольнен',normalized) or not re.search(r'сравн',normalized):
+        return None
+    years=sorted(set(map(int,re.findall(r'\b20\d{2}\b',normalized))))
+    if len(years)!=2:
+        return None
+    if any(year<2023 or year>2025 for year in years):
+        return {'answer':'Для сравнения годовой текучести доступны полные годы с 2023 по 2025. 2026 год неполный.'}
+    period=Period(date(years[0],1,1),date(years[1]+1,1,1))
+    site_comparison=bool(re.search(r'\bпо\s+(?:(?:всем|каждому|каждым)\s+)?(?:предприяти\w*|площадк\w*|компани\w*)',normalized))
+    group_by=('site','year') if site_comparison else ('year',)
+    result_format='table' if re.search(r'\bтаблиц\w*',normalized) else 'text' if re.search(r'\bтекст\w*',normalized) else 'auto'
+    return {'spec':QuerySpec(('turnover',),period,group_by=group_by,format=result_format)}
+
 def decode(s):
     s=dict(s); p=s.pop('period'); f=s.pop('filters'); s['metrics']=tuple(s['metrics']); s['group_by']=tuple(s['group_by'])
     return QuerySpec(period=Period(date.fromisoformat(p['start']),date.fromisoformat(p['end_exclusive'])),filters=Filters(**{k:None if v is None else tuple(v) for k,v in f.items()}),**s)
@@ -21,8 +38,16 @@ def members(cols,rows):
 def run(db,s):
     sql,params=compile_sql(s); cols,rows=execute_readonly(db,sql,params); p=present(s,cols,rows)
     fields=[f['field'] for f in p['columns']]; data=[[r.get(k) for k in fields] for r in p['data']]
-    return {'columns':[f['label']+(' (%)' if f.get('unit')=='percent' else '') for f in p['columns']], 'rows':data,'sql':sql,'parameters':params,'title':p['title']+' · '+(' / '.join(s.filters.sites) if s.filters.sites else 'Все предприятия' if s.filters.sites is None else 'Пустая выборка')+' · '+s.period.start.isoformat()+' — '+min(s.period.end_exclusive.fromordinal(s.period.end_exclusive.toordinal()-1),date(2026,11,30)).isoformat(),'format':p['format'] if p['format'] in ('text','table') else 'chart','presentation':p,'metric_spec':encode(s),'result_members':members(cols,rows),'text_summary':summarize(analyze(s,cols,rows)), 'show_summary':s.include_summary,'synthetic':True,'mode_source':'metric','methodology':'; '.join(f['method'] for f in p['columns'] if 'method' in f)}
+    scope=' / '.join(s.filters.sites) if s.filters.sites else 'По предприятиям' if s.filters.sites is None and 'site' in s.group_by else 'Все предприятия' if s.filters.sites is None else 'Пустая выборка'
+    last_available_day=s.period.end_exclusive.fromordinal(s.period.end_exclusive.toordinal()-1)
+    last_day=min(last_available_day,date(2026,11,30))
+    title=p['title']+' · '+scope+' · '+s.period.start.isoformat()+' — '+last_day.isoformat()
+    return {'columns':[f['label']+(' (%)' if f.get('unit')=='percent' else '') for f in p['columns']], 'rows':data,'sql':sql,'parameters':params,'title':title,'format':p['format'] if p['format'] in ('text','table') else 'chart','presentation':p,'metric_spec':encode(s),'result_members':members(cols,rows),'text_summary':summarize(analyze(s,cols,rows)), 'show_summary':s.include_summary,'synthetic':True,'mode_source':'metric','methodology':'; '.join(f['method'] for f in p['columns'] if 'method' in f)}
 def ask(db,question,history,completion=None):
+    comparison=annual_turnover_comparison(question)
+    if comparison:
+        if 'answer' in comparison:return comparison
+        return run(db,comparison['spec'])
     ctx=ContextManager(DEFAULT,domains(db)); states=[]; ctx.defaults=DEFAULT; ctx.recent_messages=[]
     for raw in history:
         try:

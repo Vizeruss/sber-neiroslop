@@ -74,9 +74,43 @@ function monthLabel(value, firstColumn) {
   return String(value).slice(0, 12);
 }
 
+function comparePeriods(left, right) {
+  return String(left).localeCompare(String(right), "ru", { numeric: true });
+}
+
 function normalizeChart(report) {
   const columns = report.columns || [];
   const rows = report.rows || [];
+  const chart = report.presentation?.charts?.[0];
+  if (
+    chart?.type === "grouped_bar" &&
+    chart.series_by &&
+    chart.series?.length === 1
+  ) {
+    const data = chart.data || [];
+    const categories = [...new Set(data.map((row) => row[chart.x]))];
+    const periods = [...new Set(data.map((row) => row[chart.series_by]))].sort(
+      comparePeriods,
+    );
+    const valueFields = chart.series?.map((series) => series.field) || [];
+    const xLabel =
+      report.presentation?.columns?.find((column) => column.field === chart.x)
+        ?.label || chart.x;
+    return {
+      ...report,
+      columns: [xLabel, ...periods.map(String)],
+      rows: categories.map((category) => [
+        category,
+        ...periods.map((period) => {
+          const record = data.find(
+            (row) => row[chart.x] === category && row[chart.series_by] === period,
+          );
+          return record ? record[valueFields[0]] : null;
+        }),
+      ]),
+    };
+  }
+
   const percentageIndex = columns.findIndex((column) =>
     /текучесть.*%/i.test(column),
   );
@@ -131,6 +165,9 @@ export function Chart({ report }) {
   const normalized = normalizeChart(report);
   const rows = normalized.rows || [];
   const columns = normalized.columns || [];
+  const annualComparison = report.presentation?.charts?.some(
+    (chart) => chart.x === "year" && chart.type === "bar",
+  );
   if (!rows.length) return <p className="muted">Нет данных</p>;
   if (rows.length === 1 && columns.length === 1) {
     return <div className="num">{rows[0][0]}</div>;
@@ -151,6 +188,7 @@ export function Chart({ report }) {
   if (
     columns.length === 2 &&
     rows.every((row) => row[1] >= 0) &&
+    !annualComparison &&
     !/month|date|year|месяц|год|дата|period|период/i.test(columns[0])
   ) {
     return <Bars rows={rows} />;
@@ -164,7 +202,7 @@ export function Chart({ report }) {
   const top = integer ? low + step * 4 : high;
   const y = (value) => 145 - ((value - low) / (top - low)) * 125;
   const x = (index) => 48 + (index * 540) / Math.max(1, rows.length - 1);
-  const temporal =
+  const temporal = !annualComparison &&
     /month|date|year|месяц|год|дата|period|период/i.test(columns[0]);
   const labelStep = Math.ceil(rows.length / 12);
 
@@ -222,8 +260,10 @@ export function Chart({ report }) {
           ) : (
             <g key={column}>
               {rows.map((row, index) => {
-                const width = 500 / rows.length / columns.length;
-                const barX = 48 + (index * 540) / rows.length + seriesIndex * width;
+                const seriesCount = columns.length - 1;
+                const width = 500 / rows.length / seriesCount;
+                const barX =
+                  48 + (index * 540) / rows.length + seriesIndex * width;
                 return (
                   <rect
                     key={index}
