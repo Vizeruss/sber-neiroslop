@@ -9,13 +9,18 @@ class QueryRejected(ValueError):
 
 VIEWS={'workforce','hr_events'}
 TABLES={'employment_periods','employees','departments','sites','grades','events'}
-FUNCTIONS={'count','sum','avg','min','max','coalesce','nullif','substr','round','abs','date','strftime','ifnull','total','row_number','rank','dense_rank','lag','lead','lower','upper','length','cast'}
+FUNCTIONS={
+    'count','sum','avg','min','max','coalesce','nullif','substr','round','abs',
+    'date','strftime','ifnull','total','row_number','rank','dense_rank','lag',
+    'lead','lower','upper','length','cast','like','printf','trim','julianday',
+    'iif','first_value','last_value','nth_value','ntile','percent_rank','cume_dist'
+}
 
 def authorize(action,a,b,db,source):
     # SQLite emits a synthetic empty-column read for COUNT(*) after view expansion.
     if action==sqlite3.SQLITE_READ and db in (None, "main") and b=="" and a in (TABLES | VIEWS | {"months","snap"}):
         return sqlite3.SQLITE_OK
-    if action==sqlite3.SQLITE_SELECT:
+    if action in (sqlite3.SQLITE_SELECT,sqlite3.SQLITE_RECURSIVE):
         return sqlite3.SQLITE_OK
     if action==sqlite3.SQLITE_READ and db=='main':
         if a in VIEWS or (a in TABLES and source in VIEWS):

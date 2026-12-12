@@ -1,7 +1,6 @@
 import logging
 import json
 import re
-from metrics import turnover_sql, describe, METHOD, resolve_turnover, turnover_plan
 
 from pathlib import Path
 import sqlite3
@@ -9,13 +8,17 @@ import calendar
 from typing import Literal
 from datetime import date
 
+from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from metrics import turnover_sql, describe, METHOD, resolve_turnover, turnover_plan
 from textsql import generate, execute, UnsafeQuery, analyze_result
 from fallback import fallback
+
+load_dotenv(Path(__file__).with_name(".env"), override=False)
 
 
 app = FastAPI(title='EVRAZ HR Analytics')

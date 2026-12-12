@@ -33,6 +33,25 @@ def ask(db,question,history,completion=None):
     ctx.has_research=bool(states); ctx.recent_messages=ctx.recent_messages[-8:]
     intent=interpret(question,ctx,completion)
     if intent['mode'] in ('clarify','unsupported','conversation'): return {'answer':intent['message']}
-    if intent['mode']=='free_sql': return {'answer':'Нестандартный SQL пока недоступен в новой версии. Уточните показатель, период и группировку.'}
+    if intent['mode']=='free_sql':
+        from textsql import generate,validate_sql
+        generated=generate(question,ctx.recent_messages)
+        if not isinstance(generated,dict): raise ValueError('Некорректный ответ Text-to-SQL')
+        clarification=generated.get('clarification')
+        if clarification is not None:
+            if not isinstance(clarification,str) or not clarification.strip() or generated.get('sql') is not None:
+                raise ValueError('Некорректный ответ Text-to-SQL')
+            return {'answer':clarification.strip()}
+        sql=generated.get('sql')
+        validate_sql(sql)
+        title=generated.get('title')
+        result_format=generated.get('format')
+        if not isinstance(title,str) or not title.strip() or result_format not in {'text','table','chart'}:
+            raise ValueError('Некорректный ответ Text-to-SQL')
+        columns,rows=execute_readonly(db,sql,max_rows=100,timeout=2.0)
+        return {'title':title.strip(),'columns':columns,'rows':[list(row) for row in rows],
+                'sql':sql,'format':result_format,'mode':result_format,'mode_source':'llm',
+                'methodology':'Агрегированный запрос к семантическим HR-представлениям.',
+                'synthetic':True,'show_summary':False}
     s=apply_intent(intent,ctx,DEFAULT)
     return run(db,s)

@@ -222,7 +222,7 @@ FUNCS = {
 }
 
 
-def execute(sql):
+def validate_sql(sql):
     if (
         not isinstance(sql, str)
         or len(sql.encode()) > 12000
@@ -251,6 +251,9 @@ def execute(sql):
     ):
         raise UnsafeQuery("Aggregate required")
 
+
+def execute(sql):
+    validate_sql(sql)
     c = sqlite3.connect(
         DB.as_uri() + "?mode=ro",
         uri=True
