@@ -6,7 +6,7 @@ from datetime import date
 
 from fastapi import APIRouter, HTTPException
 
-from app.settings import DB_PATH
+from app.settings import DB_PATH, REPORT_END, REPORT_START
 
 router = APIRouter()
 
@@ -17,10 +17,10 @@ def overview(
     site: str = '',
     department: str = '',
 ):
-    if not 2023 <= year <= 2026:
+    if not REPORT_START.year <= year <= REPORT_END.year:
         raise HTTPException(400, 'Unsupported year')
 
-    months = 11 if year == 2026 else 12
+    months = REPORT_END.month if year == REPORT_END.year else 12
 
     filters = ''
     args = []

@@ -6,7 +6,7 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException
 
-from app.settings import DB_PATH
+from app.settings import DB_PATH, REPORT_END, REPORT_START
 
 router = APIRouter()
 
@@ -28,12 +28,12 @@ def analytics(
     site: str | None = None,
     group: GROUPS | None = None,
 ):
-    if not 2023 <= year <= 2026:
+    if not REPORT_START.year <= year <= REPORT_END.year:
         raise HTTPException(400, 'Unsupported year')
 
     end = min(
         date(year, 12, 31),
-        date(2026, 11, 30),
+        REPORT_END,
     ).isoformat()
 
     start = date(year, 1, 1).isoformat()

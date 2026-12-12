@@ -1,6 +1,7 @@
 import re
 
 from app.core.catalog import explicit_metrics, requires_text_to_sql, unavailable_metric_message
+from app.settings import REPORT_END, REPORT_START
 from app.sql.llm_sql import execute
 
 
@@ -51,9 +52,9 @@ def fallback(question):
     years = sorted(set(map(int, re.findall(r'\b20\d{2}\b', normalized))))
     if len(years) > 1:
         return _clarify('Резервный режим поддерживает один год. Уточните год.')
-    year = years[0] if years else 2026
-    if not 2023 <= year <= 2026:
-        return _clarify('В резервном режиме доступны годы с 2023 по 2026.')
+    year = years[0] if years else REPORT_END.year
+    if not REPORT_START.year <= year <= REPORT_END.year:
+        return _clarify(f'В резервном режиме доступны годы с {REPORT_START.year} по {REPORT_END.year}.')
 
     site_mentions = [site for site in SITES if site.lower() in normalized]
     department_mentions = [dept for dept in DEPARTMENTS if dept.lower() in normalized]

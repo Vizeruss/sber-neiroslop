@@ -1,7 +1,8 @@
 from datetime import date
 import re
-DATA_START=date(2023,1,1)
-DATA_END=date(2026,11,30)
+from app.settings import REPORT_END, REPORT_START
+DATA_START=REPORT_START
+DATA_END=REPORT_END
 EVENTS={'hires':'hire','dismissals':'dismissal','transfers':'transfer','grade_changes':'grade_change'}
 METRIC_TERMS={
  'average_headcount':r'\b(?:среднемесячн\w+\s+численност\w*|средн\w+\s+численност\w*|average\s+headcount)\b',

@@ -6,10 +6,16 @@
 """
 
 import os
+from datetime import date
 from pathlib import Path
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 PROJECT_ROOT = BACKEND_DIR.parent
+
+# Граница отчётного периода. Единственное место в бэкенде, где она задана:
+# каталог метрик, компилятор, презентация, промпты и сборка БД берут её отсюда.
+REPORT_START = date(2023, 1, 1)
+REPORT_END = date(2026, 11, 30)
 
 
 def _path(name, default):

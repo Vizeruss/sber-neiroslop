@@ -10,8 +10,9 @@ from .executor import execute_readonly
 from .presentation import present
 from .insights import analyze,summarize
 from .diagnostics import LLMFailure, log_event
+from app.settings import REPORT_END, REPORT_START
 
-DEFAULT=QuerySpec(('headcount',),Period.year(2026),include_summary=True)
+DEFAULT=QuerySpec(('headcount',),Period.year(REPORT_END.year),include_summary=True)
 
 def annual_turnover_comparison(question):
     normalized=question.lower().replace('ё','е')
@@ -20,8 +21,8 @@ def annual_turnover_comparison(question):
     years=sorted(set(map(int,re.findall(r'\b20\d{2}\b',normalized))))
     if len(years)!=2:
         return None
-    if any(year<2023 or year>2025 for year in years):
-        return {'answer':'Для сравнения годовой текучести доступны полные годы с 2023 по 2025. 2026 год неполный.'}
+    if any(year<REPORT_START.year or year>REPORT_END.year-1 for year in years):
+        return {'answer':f'Для сравнения годовой текучести доступны полные годы с {REPORT_START.year} по {REPORT_END.year-1}. {REPORT_END.year} год неполный.'}
     period=Period(date(years[0],1,1),date(years[1]+1,1,1))
     site_comparison=bool(re.search(r'\bпо\s+(?:(?:всем|каждому|каждым)\s+)?(?:предприяти\w*|площадк\w*|компани\w*)',normalized))
     group_by=('site','year') if site_comparison else ('year',)
@@ -41,7 +42,7 @@ def run(db,s):
     fields=[f['field'] for f in p['columns']]; data=[[r.get(k) for k in fields] for r in p['data']]
     scope=' / '.join(s.filters.sites) if s.filters.sites else 'По предприятиям' if s.filters.sites is None and 'site' in s.group_by else 'Все предприятия' if s.filters.sites is None else 'Пустая выборка'
     last_available_day=s.period.end_exclusive.fromordinal(s.period.end_exclusive.toordinal()-1)
-    last_day=min(last_available_day,date(2026,11,30))
+    last_day=min(last_available_day,REPORT_END)
     title=p['title']+' · '+scope+' · '+s.period.start.isoformat()+' — '+last_day.isoformat()
     log_event('sql_execution', route='metric', outcome='ok')
     return {'columns':[f['label']+(' (%)' if f.get('unit')=='percent' else '') for f in p['columns']], 'rows':data,'sql':sql,'parameters':params,'title':title,'format':p['format'] if p['format'] in ('text','table') else 'chart','presentation':p,'metric_spec':encode(s),'result_members':members(cols,rows),'text_summary':summarize(analyze(s,cols,rows)), 'show_summary':s.include_summary,'synthetic':True,'mode_source':'metric','methodology':'; '.join(f['method'] for f in p['columns'] if 'method' in f)}

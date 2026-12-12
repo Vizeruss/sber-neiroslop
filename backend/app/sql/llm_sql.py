@@ -10,7 +10,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from app.core.catalog import unavailable_metric_message
 from app.core.diagnostics import LLMFailure, call_llm, log_event
-from app.settings import DB_PATH, ENV_FILE
+from app.settings import DB_PATH, ENV_FILE, REPORT_END, REPORT_START
 
 DB = DB_PATH
 
@@ -44,7 +44,7 @@ hr_events(
 Dates use ISO YYYY-MM-DD.
 valid_to is exclusive.
 NULL valid_to means ongoing employment.
-Reporting period is 2023-01-01 through 2026-11-30. Earlier employment history is only for headcount snapshots. For every event query constrain dates to reporting period.
+Reporting period is __REPORT_START__ through __REPORT_END__. Earlier employment history is only for headcount snapshots. For every event query constrain dates to reporting period.
 
 Event types:
 - hire
@@ -79,7 +79,7 @@ Headcount must use COUNT(*) with:
 valid_from <= snapshot_date
 AND (valid_to IS NULL OR valid_to > snapshot_date)
 
-For current headcount use 2026-11-30.
+For current headcount use __REPORT_END__.
 
 For annual headcount use the last available day
 of the requested year.
@@ -131,6 +131,12 @@ Never replace a requested operation with a different supported metric.
 
 Return only valid JSON without Markdown.
 """
+
+SCHEMA = (
+    SCHEMA
+    .replace('__REPORT_START__', REPORT_START.isoformat())
+    .replace('__REPORT_END__', REPORT_END.isoformat())
+)
 
 CONTEXT_RULES = """
 Use history as ordered conversation context.
