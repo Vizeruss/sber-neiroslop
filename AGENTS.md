@@ -19,6 +19,7 @@
 | Запуск без Windows-обёртки (macOS/Linux, CI) | `npm run dev` |
 | Production-сборка фронтенда в `frontend/dist` | `npm run build` |
 | Полный прогон тестов | `npm test` |
+| Приёмочные интеграционные тесты (реальный HTTP и GigaChat) | `npm run test:integration` |
 | Пересоздать компактную БД `hr.db` (деструктивно) | `npm run db:build` |
 | Запуск API вручную (только отладка) | `cd backend; ..\.venv\Scripts\python.exe -m uvicorn app.main:app --reload` |
 | Проверить эталонные SQL официальной БД | `cd backend; ..\.venv\Scripts\python.exe -m app.semantic.check_reference` |
