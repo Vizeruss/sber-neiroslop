@@ -14,15 +14,19 @@
 
 Нужны Node.js 22+ и Python 3.12.
 
-```powershell
-npm install
-npm run dev
-```
+Windows — двойной клик по `start.bat` в корне проекта (или `start.bat` в консоли).
+Скрипт сам создаёт `.venv`, ставит зависимости, проверяет занятость портов,
+поднимает API на http://127.0.0.1:8000 и Vite на http://127.0.0.1:5173 и
+открывает браузер.
 
-`npm run dev` создаёт `.venv`, ставит зависимости из `backend/requirements.txt`,
-поднимает API на http://127.0.0.1:8000 и Vite на http://127.0.0.1:5173.
-Production-сборка: `npm run build`, затем один процесс uvicorn отдаёт
-`frontend/dist` и API:
+| Команда | Что делает |
+| --- | --- |
+| `start.bat` | разработка: бэкенд :8000 + фронтенд :5173, браузер открывается |
+| `start.bat --no-browser` | то же без открытия браузера |
+
+Без Windows-обёртки (macOS/Linux, CI): `npm install`, затем `npm run dev` — тот же
+режим разработки без открытия браузера. Production вручную: `npm run build`,
+затем один процесс uvicorn отдаёт `frontend/dist` и API:
 
 ```powershell
 cd backend
