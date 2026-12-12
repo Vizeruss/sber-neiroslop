@@ -1,7 +1,14 @@
 # EVRAZ HR Analytics 3.0 RC — MVP
 Python 3.12, FastAPI, SQLite, GigaChat. Синтетические данные, отчётный период 2023–30.11.2026. Более ранняя история занятости сохранена для расчётов численности. Текучесть — прокси всех увольнений, не официальная методика ЕВРАЗ.
 
-Windows PowerShell в папке проекта:
+Для запуска через npm нужны Node.js и Python 3.12. Из папки репозитория выполните:
+```
+npm install
+npm run dev
+```
+При первом запуске создаётся `.venv` и устанавливаются Python-зависимости из `requirements.txt`; затем сервер доступен на http://127.0.0.1:8000. Для запросов к GigaChat задайте `GIGACHAT_CREDENTIALS` и `GIGACHAT_MODEL`, а также положите `russian_trusted_root_ca_pem.crt` рядом с `api.py` (сертификат исключён из Git). `.venv` исключена из Git.
+
+Ручной запуск в Windows PowerShell из папки проекта:
 ```
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
