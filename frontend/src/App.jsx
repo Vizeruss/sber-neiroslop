@@ -1,13 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
-import {
-  api,
-  createInitialState,
-  exportReportCsv,
-  exportReportExcel,
-  getRequestError,
-  saveState,
-  uid,
-} from "./utils.js";
+import { api, getRequestError } from "./lib/api.js";
+import { exportReportCsv, exportReportExcel } from "./lib/export.js";
+import { useMeta } from "./lib/meta.js";
+import { createInitialState, saveState, uid } from "./lib/state.js";
 import { autoMode, Bars, Chart, ReportCard } from "./Results.jsx";
 
 const suggestions = [
@@ -15,15 +10,6 @@ const suggestions = [
   "Динамика увольнений",
   "Структура подразделений",
   "Распределение по грейдам",
-];
-const sites = ["", "НТМК", "ЗСМК", "Качканарский ГОК"];
-const departments = [
-  "",
-  "Производство",
-  "Ремонт",
-  "Логистика",
-  "Администрация",
-  "IT",
 ];
 const months = [
   "Янв",
@@ -220,6 +206,7 @@ function Overview({ year, site, department, onFilterChange, onInvestigate }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const meta = useMeta();
 
   useEffect(() => {
     let active = true;
@@ -275,7 +262,7 @@ function Overview({ year, site, department, onFilterChange, onInvestigate }) {
               onFilterChange({ year: Number(event.target.value) })
             }
           >
-            {[2026, 2025, 2024, 2023].map((value) => (
+            {meta.years.map((value) => (
               <option key={value} value={value}>
                 {value}
               </option>
@@ -288,7 +275,7 @@ function Overview({ year, site, department, onFilterChange, onInvestigate }) {
             value={site}
             onChange={(event) => onFilterChange({ site: event.target.value })}
           >
-            {sites.map((value) => (
+            {["", ...meta.sites].map((value) => (
               <option key={value} value={value}>
                 {value || "Все предприятия"}
               </option>
@@ -303,7 +290,7 @@ function Overview({ year, site, department, onFilterChange, onInvestigate }) {
               onFilterChange({ department: event.target.value })
             }
           >
-            {departments.map((value) => (
+            {["", ...meta.departments].map((value) => (
               <option key={value} value={value}>
                 {value || "Все подразделения"}
               </option>

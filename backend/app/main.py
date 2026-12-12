@@ -6,7 +6,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app import __version__, settings
 from app.middleware import RequestLimits
-from app.routers import analytics, ask, health, overview, refresh, static
+from app.routers import analytics, ask, health, meta, overview, refresh, static
 from app.settings import ENV_FILE, WEB_DIST
 
 load_dotenv(ENV_FILE, override=False)
@@ -31,6 +31,7 @@ def create_app() -> FastAPI:
 
     application.include_router(static.router)
     application.include_router(health.router)
+    application.include_router(meta.router)
     application.include_router(analytics.router)
     application.include_router(ask.router)
     application.include_router(overview.router)

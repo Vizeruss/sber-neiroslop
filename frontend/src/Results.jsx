@@ -1,5 +1,6 @@
 import React from "react";
-import { exportReportCsv, exportReportExcel, label } from "./utils.js";
+import { exportReportCsv, exportReportExcel } from "./lib/export.js";
+import { label } from "./lib/labels.js";
 
 const palette = ["#eb8625", "#c82d20", "#ffbf29", "#777"];
 
