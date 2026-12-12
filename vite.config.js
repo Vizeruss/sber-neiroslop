@@ -1,0 +1,21 @@
+const path = require("node:path");
+
+module.exports = {
+  root: path.resolve(__dirname, "frontend"),
+  server: {
+    host: "127.0.0.1",
+    port: 5173,
+    strictPort: true,
+    proxy: {
+      "/analytics": "http://127.0.0.1:8000",
+      "/ask": "http://127.0.0.1:8000",
+      "/overview": "http://127.0.0.1:8000",
+      "/candidates": "http://127.0.0.1:8000",
+      "/refresh": "http://127.0.0.1:8000",
+    },
+  },
+  build: {
+    outDir: path.resolve(__dirname, "dist"),
+    emptyOutDir: true,
+  },
+};
