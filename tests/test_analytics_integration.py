@@ -1,5 +1,6 @@
 import json
 import os
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -235,24 +236,30 @@ class LLMIntegrationHardeningTests(unittest.TestCase):
         response = SimpleNamespace(choices=[
             SimpleNamespace(message=SimpleNamespace(content='{"ok":true}'))
         ])
-        with patch.dict(os.environ, {
-            'GIGACHAT_CREDENTIALS': 'test-credential',
-            'GIGACHAT_MODEL': 'GigaChat-3-Ultra',
-        }, clear=False), patch('textsql.load_dotenv'), \
-                patch('gigachat.GigaChat', autospec=True) as client_type, \
-                patch('gigachat.models.Chat') as chat_type, \
-                patch('gigachat.models.Messages'), \
-                patch('gigachat.models.MessagesRole'):
-            client_type.return_value.__enter__.return_value.chat.return_value = response
-            self.assertEqual(textsql.gigachat_completion('system', {'question': 'test'}), '{"ok":true}')
+        with tempfile.TemporaryDirectory() as tmp:
+            module_copy = Path(tmp) / 'textsql.py'
+            module_copy.touch()
+            certificate = Path(tmp) / 'russian_trusted_root_ca_pem.crt'
+            certificate.write_text('dummy', encoding='utf-8')
+            with patch.dict(os.environ, {
+                'GIGACHAT_CREDENTIALS': 'test-credential',
+                'GIGACHAT_MODEL': 'GigaChat-3-Ultra',
+            }, clear=False), patch('textsql.load_dotenv'), \
+                    patch.object(textsql, '__file__', str(module_copy)), \
+                    patch('gigachat.GigaChat', autospec=True) as client_type, \
+                    patch('gigachat.models.Chat') as chat_type, \
+                    patch('gigachat.models.Messages'), \
+                    patch('gigachat.models.MessagesRole'):
+                client_type.return_value.__enter__.return_value.chat.return_value = response
+                self.assertEqual(textsql.gigachat_completion('system', {'question': 'test'}), '{"ok":true}')
 
-        kwargs = client_type.call_args.kwargs
-        self.assertEqual(kwargs['credentials'], 'test-credential')
-        self.assertEqual(kwargs['scope'], 'GIGACHAT_API_PERS')
-        self.assertTrue(kwargs['verify_ssl_certs'])
-        self.assertEqual(kwargs['max_retries'], 0)
-        self.assertEqual(Path(kwargs['ca_bundle_file']), Path(textsql.__file__).with_name('russian_trusted_root_ca_pem.crt'))
-        self.assertEqual(chat_type.call_args.kwargs['model'], 'GigaChat-3-Ultra')
+            kwargs = client_type.call_args.kwargs
+            self.assertEqual(kwargs['credentials'], 'test-credential')
+            self.assertEqual(kwargs['scope'], 'GIGACHAT_API_PERS')
+            self.assertTrue(kwargs['verify_ssl_certs'])
+            self.assertEqual(kwargs['max_retries'], 0)
+            self.assertEqual(Path(kwargs['ca_bundle_file']), certificate)
+            self.assertEqual(chat_type.call_args.kwargs['model'], 'GigaChat-3-Ultra')
 
     def test_transient_llm_error_is_retried_once(self):
         from unittest.mock import Mock

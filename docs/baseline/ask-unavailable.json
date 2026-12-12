@@ -1,0 +1,16 @@
+{
+  "columns": [
+    "total"
+  ],
+  "format": "text",
+  "mode_source": "template",
+  "rows": [
+    [
+      8033
+    ]
+  ],
+  "sql": "SELECT COUNT(*) AS total FROM workforce WHERE valid_from <= '2026-11-30' AND (valid_to IS NULL OR valid_to > '2026-11-30') LIMIT 100",
+  "synthetic": true,
+  "title": "Численность · 2026",
+  "truncated": false
+}

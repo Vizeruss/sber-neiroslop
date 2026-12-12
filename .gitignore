@@ -1,10 +1,17 @@
 .venv/
 __pycache__/
-.env
 *.pyc
+.env
 node_modules/
 dist/
 
-.venv/
+# Артефакты и данные, которые пересоздаются build.py
+hr.db
+*.db
+
+# Локальные отчёты и кеши инструментов
+.acl-recovery/
+.pytest_cache/
+
+# Секреты: корпоративный корневой сертификат GigaChat
 *.crt
-.env
