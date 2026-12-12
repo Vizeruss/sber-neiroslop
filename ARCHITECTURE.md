@@ -489,6 +489,8 @@ show_summary, synthetic, mode_source ∈ {metric, llm, template}, methodology
 
 Известные зоны риска:
 
+План устранения с приоритетами, фазами и критериями готовности — [REFACTORING.md](REFACTORING.md).
+
 1. **Дублирование защиты SQL.** `textsql.validate_sql` с authorizer внутри `textsql.execute` и `core.executor.authorize` реализуют близкие политики независимо; списки функций и разрешённых объектов могут разойтись. Идеально — один общий модуль политики.
 2. **Дублирование справочников.** Списки предприятий/подразделений продублированы в `fallback.py`, `planner.py`, `textsql.SCHEMA`, `App.jsx` и в БД. Источник истины — БД (`domains()`), остальные копии требуют синхронизации.
 3. **Захардкоженная граница 2026-11-30** встречается в `api.py`, `core/catalog.py`, `core/service.py`, `core/presentation.py` и в промптах. При смене отчётного периода нужен единый параметр.
