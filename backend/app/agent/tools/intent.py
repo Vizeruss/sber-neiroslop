@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from functools import lru_cache
 
-from .source import catalog, connect
+from app.semantic.source import catalog, connect
 
 SITE_ALIASES = {
     "тмк": "Тагильский металлургический комбинат",

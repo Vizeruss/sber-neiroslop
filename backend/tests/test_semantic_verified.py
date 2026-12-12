@@ -1,7 +1,8 @@
-﻿import json
+import json
 import unittest
 
-from app.semantic.runtime import ask, execute
+from app.agent.runtime import ask
+from app.semantic.executor import execute
 
 
 class Verified(unittest.TestCase):

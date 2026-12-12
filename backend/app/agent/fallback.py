@@ -1,7 +1,7 @@
 import re
 
-from .runtime import result
-from .verified import NAMES
+from app.agent.tools.verified import NAMES
+from app.semantic.executor import result
 
 
 def fallback_official(question, history):

@@ -2,9 +2,10 @@ import json
 import unittest
 from unittest.mock import patch
 
+from app.agent.runtime import ask
 from app.overview import build_overview
 from app.semantic.check_reference import equal
-from app.semantic.runtime import ask, execute
+from app.semantic.executor import execute
 from app.semantic.source import OFFICIAL
 
 
@@ -28,7 +29,7 @@ class OfficialDatasetTests(unittest.TestCase):
         self.assertEqual(build_overview(2026)['headcount'], 6354)
 
     def test_supported_ask_uses_official_plan_without_llm(self):
-        with patch('app.semantic.runtime.gigachat_completion') as completion:
+        with patch('app.agent.runtime.gigachat_completion') as completion:
             response = ask('Сколько сотрудников?', [])
         self.assertEqual(response['rows'], [[6354]])
         completion.assert_not_called()

@@ -8,7 +8,7 @@
 from fastapi import APIRouter, HTTPException
 
 from app import settings
-from app.semantic.runtime import execute
+from app.semantic.executor import execute
 
 router = APIRouter()
 

@@ -4,6 +4,8 @@ import re
 from dataclasses import asdict
 from datetime import date
 
+from app.agent.diagnostics import LLMFailure, call_llm, log_event
+
 from .catalog import (
     CATALOG,
     DATA_END,
@@ -13,7 +15,6 @@ from .catalog import (
     requires_text_to_sql,
     unavailable_metric_message,
 )
-from .diagnostics import LLMFailure, call_llm, log_event
 from .models import Period
 
 SYSTEM = '''Ты интеллектуальный помощник HR-аналитики ЕВРАЗ. Понимай смысл, сокращения, опечатки, отрицания и контекст. Верни только JSON объект.

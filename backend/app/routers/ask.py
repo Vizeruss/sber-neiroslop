@@ -1,17 +1,17 @@
-"""Вопрос на естественном языке: семантический слой и резервный режим.
+"""Вопрос на естественном языке: агент и резервный режим.
 
-Продакшн-маршрут — `app.semantic.runtime.ask`: проверенные параметризованные
+Продакшн-маршрут — `app.agent.runtime.ask`: проверенные параметризованные
 планы по официальному хранилищу, а для составных запросов — проверенный
 Text-to-SQL. Если LLM недоступна, работает узкий резервный режим
-`app.semantic.reserve.fallback_official`; ошибки безопасности не маскируются.
+`app.agent.fallback.fallback_official`; ошибки безопасности не маскируются.
 """
 
 from fastapi import APIRouter, HTTPException, Response
 
-from app.core.diagnostics import LLMFailure, begin_request, end_request, log_event
+from app.agent.diagnostics import LLMFailure, begin_request, end_request, log_event
+from app.agent.fallback import fallback_official
+from app.agent.runtime import ask as official_ask
 from app.schemas import Ask
-from app.semantic.reserve import fallback_official
-from app.semantic.runtime import ask as official_ask
 
 router = APIRouter()
 

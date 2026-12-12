@@ -8,8 +8,8 @@ from unittest.mock import patch
 import httpx
 from fastapi import Response
 
+from app.agent.diagnostics import LLMFailure, call_llm, log_event
 from app.core.context import ContextManager
-from app.core.diagnostics import LLMFailure, call_llm, log_event
 from app.core.executor import execute_readonly
 from app.core.llm_intent import interpret
 from app.core.models import Period, QuerySpec
@@ -225,10 +225,11 @@ class LLMIntegrationHardeningTests(unittest.TestCase):
         self.assertEqual(result['operations'][0]['value'], ['headcount'])
 
     def test_dotenv_path_is_module_relative_and_does_not_override_environment(self):
-        with patch('app.sql.llm_sql.load_dotenv') as load:
-            textsql.load_environment()
-        load.assert_called_once_with(textsql.ENV_FILE, override=False)
-        self.assertTrue(textsql.ENV_FILE.is_absolute())
+        from app.agent import llm as agent_llm
+        with patch('app.agent.llm.load_dotenv') as load:
+            agent_llm.load_environment()
+        load.assert_called_once_with(agent_llm.ENV_FILE, override=False)
+        self.assertTrue(agent_llm.ENV_FILE.is_absolute())
 
     def test_gigachat_uses_configured_model_scope_and_tls_certificate(self):
         from types import SimpleNamespace
@@ -242,7 +243,7 @@ class LLMIntegrationHardeningTests(unittest.TestCase):
             with patch.dict(os.environ, {
                 'GIGACHAT_CREDENTIALS': 'test-credential',
                 'GIGACHAT_MODEL': 'GigaChat-3-Ultra',
-            }, clear=False), patch('app.sql.llm_sql.load_dotenv'), \
+            }, clear=False), patch('app.agent.llm.load_dotenv'), \
                     patch('app.settings.CA_BUNDLE', certificate), \
                     patch('gigachat.GigaChat', autospec=True) as client_type, \
                     patch('gigachat.models.Chat') as chat_type, \
@@ -263,7 +264,7 @@ class LLMIntegrationHardeningTests(unittest.TestCase):
         from unittest.mock import Mock
 
         callback = Mock(side_effect=[httpx.ReadTimeout('temporary'), 'ok'])
-        with patch('app.core.diagnostics.time.sleep'):
+        with patch('app.agent.diagnostics.time.sleep'):
             self.assertEqual(call_llm('test', callback), 'ok')
         self.assertEqual(callback.call_count, 2)
 
@@ -272,7 +273,7 @@ class LLMIntegrationHardeningTests(unittest.TestCase):
             "SELECT site, COUNT(*) AS total FROM hr_events GROUP BY site",
         ))
         with patch.dict(os.environ, {'LLM_PROVIDER': 'gigachat'}), \
-                patch('app.sql.llm_sql.load_dotenv'), \
+                patch('app.agent.llm.load_dotenv'), \
                 patch('app.sql.llm_sql.gigachat_completion', side_effect=['not-json', valid]) as completion:
             generated = textsql.generate('Покажи количество событий по предприятиям', [])
         self.assertEqual(generated['format'], 'table')

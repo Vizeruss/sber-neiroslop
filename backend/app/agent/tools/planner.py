@@ -6,8 +6,9 @@ import calendar
 import re
 from datetime import date, timedelta
 
+from app.semantic.source import catalog
+
 from .intent import parse_intent
-from .source import catalog
 
 DATA_END = date.fromisoformat(catalog()["date_max"])
 

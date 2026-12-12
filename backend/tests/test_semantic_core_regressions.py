@@ -1,11 +1,12 @@
-﻿import json
+import json
 import unittest
 from unittest.mock import patch
 
-from app.core.diagnostics import LLMFailure
-from app.semantic.intent import parse_intent, resolve_entities
-from app.semantic.planner import create_plan, validate_model_sql
-from app.semantic.runtime import ask, execute
+from app.agent.diagnostics import LLMFailure
+from app.agent.runtime import ask
+from app.agent.tools.intent import parse_intent, resolve_entities
+from app.agent.tools.planner import create_plan, validate_model_sql
+from app.semantic.executor import execute
 
 
 def execute_plan(question, history=None):
@@ -298,7 +299,7 @@ class SemanticAndPrivacyRegressionTests(unittest.TestCase):
             ensure_ascii=False,
         )
         with patch(
-            "app.semantic.runtime.gigachat_completion",
+            "app.agent.runtime.gigachat_completion",
             side_effect=[LLMFailure("sql", "transient"), clarification],
         ) as model:
             response = ask(question, [])
@@ -316,7 +317,7 @@ class SemanticAndPrivacyRegressionTests(unittest.TestCase):
             ensure_ascii=False,
         )
         with patch(
-            "app.semantic.runtime.gigachat_completion",
+            "app.agent.runtime.gigachat_completion",
             side_effect=[
                 json.dumps({"mode": "sql", "sql": "SELECT * FROM f_move"}),
                 clarification,

@@ -1,9 +1,9 @@
 """Повторный запуск показателя: проверенный план или свободный SQL.
 
-`metric_spec` семантического слоя содержит метрику, годы, предприятия и
-признак группировки; такой показатель пересчитывается только через
-параметризованный маршрут `app.semantic.verified.run`. Свободный SQL
-выполняется read-only исполнителем семантического слоя с авторизатором.
+`metric_spec` агента содержит метрику, годы, предприятия и признак
+группировки; такой показатель пересчитывается только через параметризованный
+маршрут `app.agent.tools.verified.run`. Свободный SQL выполняется read-only
+исполнителем `app.semantic.executor` с авторизатором.
 """
 
 import logging
@@ -12,9 +12,9 @@ import sqlite3
 from fastapi import APIRouter, HTTPException
 
 from app import settings
+from app.agent.tools.verified import NAMES, run
 from app.schemas import Refresh
-from app.semantic.runtime import result
-from app.semantic.verified import NAMES, run
+from app.semantic.executor import result
 
 logger = logging.getLogger('uvicorn.error')
 

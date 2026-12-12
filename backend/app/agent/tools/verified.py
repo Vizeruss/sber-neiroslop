@@ -1,7 +1,7 @@
 """Fixed, parameterized aggregate routes; never accepts model SQL."""
 import re
 
-from .source import connect
+from app.semantic.source import connect
 
 NAMES={'ТМК':'Тагильский металлургический комбинат','СМК':'Сибирский металлургический комбинат','УГОК':'Уральский горно-обогатительный комбинат','СУК':'Сибирская угольная компания','УРК':'Уральская ремонтная компания','УК':'Управляющая компания'}
 def run(q, previous=None):

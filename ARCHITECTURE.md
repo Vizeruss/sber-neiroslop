@@ -51,12 +51,18 @@ flowchart TB
         R3["routers/candidates"]
     end
 
-    subgraph Semantic["Семантический слой — app.semantic"]
-        RUN["runtime.ask / execute / result"]
-        INT["intent.parse_intent"]
-        PLN["planner.create_plan · validate_model_sql"]
-        VER["verified.run — проверенные методики"]
-        RES["reserve.fallback_official"]
+    subgraph Agent["Агент — app.agent"]
+        RUN["runtime.ask"]
+        PRM["prompts · guard · history"]
+        LLM["llm.gigachat_completion"]
+        INT["tools.intent.parse_intent"]
+        PLN["tools.planner.create_plan · validate_model_sql"]
+        VER["tools.verified.run — проверенные методики"]
+        RES["fallback.fallback_official"]
+    end
+
+    subgraph Semantic["Доступ к данным — app.semantic"]
+        EXE["executor.execute / result"]
         SRC["source.connect / catalog / model_context"]
     end
 
@@ -71,7 +77,7 @@ flowchart TB
     end
 
     subgraph Infra["Инфраструктура"]
-        DIAG["core.diagnostics<br/>call_llm · log_event · LLMFailure"]
+        DIAG["agent.diagnostics<br/>call_llm · log_event · LLMFailure"]
         GIGA["GigaChat / Gemini API"]
     end
 
@@ -82,25 +88,29 @@ flowchart TB
     R1 --> RUN
     R1 --> VER
     R2 --> SRC
-    R2 --> RUN
+    R2 --> EXE
     R3 --> CAND["app.candidates<br/>PostgreSQL × SQLite"]
+    RUN --> PRM
+    PRM --> SRC
     RUN --> INT
     RUN --> PLN
     RUN --> VER
     RUN --> RES
-    RUN --> TSQL
+    RUN --> LLM
+    RUN --> EXE
     PLN --> INT
     INT --> SRC
     PLN --> SRC
     VER --> SRC
-    RUN --> SRC
+    RES --> EXE
+    EXE --> SRC
     SVC --> TSQL
     SRC --> OFF
     TSQL --> HRDB
     RUN --> DIAG
     SVC --> DIAG
     TSQL --> DIAG
-    DIAG --> GIGA
+    LLM --> GIGA
 ```
 
 ---
@@ -115,7 +125,7 @@ sber-neiroslop/
 ├── ARCHITECTURE.md      # этот документ
 ├── REFACTORING.md       # история плана рефакторинга
 ├── TASK-FLOW.md         # регламент работы с задачами и спецификациями
-├── specs/               # спецификации фич (СТ)
+├── specs/               # каталоги спецификаций фич (СТ)
 ├── package.json         # workspace-корень: dev, build, test, db:build
 ├── .env.example         # шаблон переменных окружения
 ├── docs/baseline/       # эталонные ответы API для регрессий
@@ -133,13 +143,14 @@ sber-neiroslop/
 │   │   ├── candidates.py# чтение базы кандидатов (PostgreSQL / SQLite)
 │   │   ├── fallback.py  # резервный режим старого пути
 │   │   ├── routers/     # ask, refresh, overview, analytics, meta, health, static, candidates
-│   │   ├── semantic/    # source, intent, planner, runtime, verified, reserve, check_reference
+│   │   ├── agent/       # runtime, prompts, llm, guard, history, fallback, tools/
+│   │   ├── semantic/    # source, executor, check_reference
 │   │   ├── core/        # service, models, catalog, compiler, context, executor, ...
 │   │   └── sql/         # llm_sql.py (Text-to-SQL), policy.py (правила доступа)
 │   ├── data/
 │   │   ├── build.py     # пересоздаёт hr.db (seed 42)
 │   │   └── official/    # официальный датасет: SQLite, DDL, описание, эталонные запросы
-│   └── tests/           # 21 модуль unittest
+│   └── tests/           # 22 модуля unittest
 └── frontend/
     ├── package.json     # react, react-dom, vite
     ├── vite.config.js   # proxy на API и сборка в dist
@@ -170,7 +181,7 @@ sber-neiroslop/
 | `GET /health` | Состояние сервиса | Наличие официальной БД, настройка LLM, конец периода |
 | `GET /meta` | Справочники для UI | Предприятия, цехи, грейды и годы из официальной БД |
 | `POST /ask` | Основной чат-эндпоинт | См. §6 |
-| `GET /overview` | Обзор: тренд по месяцам, тоталы, `rate`, структура | Официальная БД, см. §4.2 |
+| `GET /overview` | Обзор: тренд по месяцам, тоталы, `rate`, структура | Официальная БД, см. §4.3 |
 | `GET /analytics` | Годовой агрегат по метрике и разрезу | Метрика/разрез — белые списки, значения — bind-параметры |
 | `POST /refresh` | Пересчёт отчёта | `metric_spec` проверенной методики приоритетнее сырого `sql` |
 | `POST /candidates/connect` | PostgreSQL-база кандидатов | `postgresql://…`, только выбранные колонки |
@@ -181,23 +192,37 @@ sber-neiroslop/
 `422` — отклонённый ввод/SQL, `429` — частота, `502` — недоступная внешняя БД,
 `503` — недоступная LLM или непредвиденная ошибка).
 
-### 4.2 Семантический слой — `backend/app/semantic/`
+### 4.2 Агент — `backend/app/agent/`
 
-Основной продакшн-путь. Все чтения идут через `source.connect()`: SQLite
-открывается как `file:…?mode=ro` с `PRAGMA query_only=ON`; драйвер и DSN
-переопределяются окружением (`DB_DRIVER`, `DB_DSN`), относительный DSN
-разрешается от `backend/data/official/`.
+Продакшн-путь ответа на вопрос. Агент вызывается из `routers/ask.py` (и
+`routers/refresh.py` для проверенных методик) и сам решает, нужен ли LLM:
+простой показатель считается детерминированным планом без обращения к модели.
 
-- `source.py` — `connect()`, `catalog()` (диапазон дат, оргструктура,
-  справочники), `model_context()` (бизнес-правила из
-  `01_Описание_структуры_данных.md`, DDL, каталог) для промпта модели.
-- `intent.py` — детерминированный разбор вопроса: `OrgEntity` и
+- `runtime.py` — `ask(question, history)`: отказ до генерации → безопасная
+  история → разбор намерения → проверенный план → (если плана нет) Text-to-SQL
+  → семантическая сверка с намерением → read-only исполнение → отчёт. На ошибку
+  даётся одна повторная генерация; `LLMFailure` уходит в `routers/ask.py`.
+- `guard.py` — отказ на изменяющие операции и персональные данные до вызова
+  модели; тексты ответов живут здесь.
+- `history.py` — `read_history()`: последние 12 элементов, только безопасные
+  поля, предыдущий `metric_spec` для продолжений.
+- `prompts.py` — системный промпт, требования `required_intent`, подсказки для
+  повторной генерации и кэшированный контекст схемы.
+- `llm.py` — `gigachat_completion()`: GigaChat SDK, сертификат
+  `settings.CA_BUNDLE`, scope `GIGACHAT_API_PERS`, `temperature=0.1`.
+- `diagnostics.py` — `LLMFailure(stage, reason)`, `begin_request()`/
+  `end_request()` (request_id в `X-Request-ID`), `log_event()` с белым списком
+  полей, `call_llm()` с двумя попытками только для транзиентных ошибок.
+- `fallback.py` — `fallback_official()`: узкий резервный режим «сколько
+  сотрудников [в предприятии] [за год]», без истории и составных вопросов;
+  возвращает `mode_source='fallback'`.
+- `tools/intent.py` — детерминированный разбор вопроса: `OrgEntity` и
   `resolve_entities()` (алиасы предприятий, падежи, одноимённые подразделения,
   дивизионы), `_period_dates()` (год, квартал, полугодие, месяц, диапазон,
   «на конец года»/«на дату»), метрики, разрезы, категории и грейды.
   `parse_intent(question, previous)` возвращает JSON-совместимый план намерения
   и может вернуть `clarification`.
-- `planner.py` — `create_plan()` строит параметризованные SQL-планы для
+- `tools/planner.py` — `create_plan()` строит параметризованные SQL-планы для
   поддерживаемых показателей (численность и средняя численность, приёмы,
   увольнения и причины, переводы, грейды, категории, пол, образование, доля,
   оклад, возраст, ФОТ, вакансии, новые подразделения, Top-N). Планы используют
@@ -207,30 +232,38 @@ sber-neiroslop/
   `validate_model_sql(sql, intent)` — семантическая проверка SQL от модели:
   сохранены ли метрика, период, фильтры и уровень группировки, нет ли доступа к
   персональным данным, соблюдён ли порог пяти сотрудников.
-- `runtime.py` — `ask(question, history)`, `execute(sql, params,
-  safe_aggregate=False)` и `result(...)`. `execute` — отдельный read-only
-  исполнитель с авторизатором: запрещены `d_emp`/`f_assign` для персональных
-  колонок, `emp_id` для `f_move` без агрегата, `mv_id`/`vac_id`/`avg_sal`/`fio`/
-  `email`/`tab_num`; разрешён фиксированный набор функций; таймаут 5 с, ≤ 1000
-  строк. `result()` добавляет формат, `text_summary`, `mode_source`,
-  `methodology` и при необходимости `metric_spec`.
-- `verified.py` — проверенные методики (`turnover`, `salary`, `age`,
+- `tools/verified.py` — проверенные методики (`turnover`, `salary`, `age`,
   `movement`, `share`) с жёстко заданными SQL и bind-параметрами; не принимает
   SQL модели. Используется `/refresh` для `metric_spec`.
-- `reserve.py` — узкий резервный режим: только «сколько сотрудников [в
-  предприятии] [за год]», без истории и составных вопросов; возвращает
-  `mode_source='fallback'`.
+
+### 4.3 Доступ к данным — `backend/app/semantic/`
+
+Все чтения идут через `source.connect()`: SQLite открывается как
+`file:…?mode=ro` с `PRAGMA query_only=ON`; драйвер и DSN переопределяются
+окружением (`DB_DRIVER`, `DB_DSN`), относительный DSN разрешается от
+`backend/data/official/`.
+
+- `source.py` — `connect()`, `catalog()` (диапазон дат, оргструктура,
+  справочники), `model_context()` (бизнес-правила из
+  `01_Описание_структуры_данных.md`, DDL, каталог) для промпта модели.
+- `executor.py` — `execute(sql, params, safe_aggregate=False)` и `result(...)`.
+  `execute` — read-only исполнитель с авторизатором: запрещены `d_emp`/
+  `f_assign` для персональных колонок, `emp_id` для `f_move` без агрегата,
+  `mv_id`/`vac_id`/`avg_sal`/`fio`/`email`/`tab_num`; разрешён фиксированный
+  набор функций; таймаут 5 с, ≤ 1000 строк. `result()` добавляет формат,
+  `text_summary`, `mode_source`, `methodology` и при необходимости
+  `metric_spec`.
 - `check_reference.py` — прогон 32 эталонных SQL из
   `official/typical_queries_open.json`; 28 проверяются по ожидаемым строкам,
   4 не-SQL кейса пропускаются.
 
-### 4.3 Старый структурированный путь — `backend/app/core/`
+### 4.4 Старый структурированный путь — `backend/app/core/`
 
 Детерминированный путь `core.service` на компактной БД `hr.db` сохранён как
 библиотечный контракт и регрессионная база: его поведение зафиксировано тестами
 `test_service`, `test_compiler`, `test_executor`, `test_context`,
 `test_llm_intent`, `test_routing_regressions` и др. HTTP-роутеры на него больше
-не ссылаются: `/ask` и `/refresh` обслуживает семантический слой.
+не ссылаются: `/ask` и `/refresh` обслуживает агент.
 
 - `service.ask(db, question, history)` — `annual_turnover_comparison` →
   `ContextManager` + разбор истории → `interpret` (`llm_intent`) → `apply_intent`
@@ -247,24 +280,16 @@ sber-neiroslop/
   таймаутом и лимитом строк; `allow_employee_id=True` используется только
   компилятором для `COUNT(DISTINCT employee_id)`.
 
-### 4.4 Text-to-SQL и политика доступа — `backend/app/sql/`
+### 4.5 Text-to-SQL и политика доступа — `backend/app/sql/`
 
 - `policy.py` — единые правила: `VIEWS`, `TABLES`, `FUNCTIONS`,
   `validate_generated_sql()` и `SqlAuthorizer` (колоночный запрет
   `employee_id` для LLM-SQL, раскрытие базовых таблиц только из представлений,
   известные CTE для `COUNT(*)`).
-- `llm_sql.py` — `SCHEMA` + `CONTEXT_RULES` для старого пути, `gigachat_completion()`
-  (GigaChat SDK, сертификат `settings.CA_BUNDLE`, scope `GIGACHAT_API_PERS`,
-  `temperature=0.1`), Gemini-провайдер, строгий конверт ответа, `generate()` с
-  одной repair-попыткой и read-only `execute()` на `hr.db`. Семантический слой
-  использует отсюда только `gigachat_completion()`.
-
-### 4.5 Диагностика — `backend/app/core/diagnostics.py`
-
-`LLMFailure(stage, reason)`, `begin_request()`/`end_request()` (request_id в
-`X-Request-ID`), `log_event()` с фиксированным белым списком полей (вопросы,
-ответы модели, SQL и секреты не логируются), `call_llm()` с двумя попытками
-только для транзиентных ошибок.
+- `llm_sql.py` — `SCHEMA` + `CONTEXT_RULES` для старого пути, Gemini-провайдер,
+  строгий конверт ответа, `generate()` с одной repair-попыткой и read-only
+  `execute()` на `hr.db`. Клиент GigaChat переехал в `app.agent.llm`;
+  старый путь получает его реэкспортом.
 
 ### 4.6 Кандидаты — `backend/app/candidates.py`
 
@@ -324,33 +349,33 @@ sber-neiroslop/
 sequenceDiagram
     participant C as Клиент
     participant R as routers.ask
-    participant S as semantic.runtime
-    participant P as semantic.intent/planner
+    participant A as agent.runtime
+    participant P as agent.tools
     participant L as LLM
     participant D as official SQLite
 
     C->>R: {question, history≤30}
     R->>R: begin_request() → X-Request-ID
-    R->>S: ask(question, history)
-    S->>S: отказ на DDL/DML и персональные данные
-    S->>S: разбор history (≤12, только безопасные поля) → previous metric_spec
-    S->>P: parse_intent(question, previous)
+    R->>A: ask(question, history)
+    A->>A: отказ на DDL/DML и персональные данные
+    A->>A: разбор history (≤12, только безопасные поля) → previous metric_spec
+    A->>P: parse_intent(question, previous)
     alt нужен уточняющий вопрос
         P-->>C: {answer}
     else проверенный план
         P->>D: параметризованный SQL (≤ 5 с, ≤ 1000 строк)
         P-->>C: отчёт + metric_spec + methodology
     else составной запрос
-        S->>L: semantic context + required_intent
-        L-->>S: {mode: sql, sql, format, title} или {mode: clarify|refuse}
-        S->>S: validate_model_sql + authorizer
-        S->>D: read-only SQL с bind-параметрами
-        S-->>C: отчёт
+        A->>L: semantic context + required_intent
+        L-->>A: {mode: sql, sql, format, title} или {mode: clarify|refuse}
+        A->>A: validate_model_sql + authorizer
+        A->>D: read-only SQL с bind-параметрами
+        A-->>C: отчёт
     end
     Note over R: LLMFailure → fallback_official<br/>прочее → 503
 ```
 
-Построение контекста из истории (`_read_history`):
+Построение контекста из истории (`agent.history.read_history`):
 
 - берутся последние 12 элементов истории;
 - каждый элемент парсится как JSON, сохраняются только `question/sql/parameters/
@@ -360,7 +385,7 @@ sequenceDiagram
 - SQL из истории не исполняется повторно: модель обязана сгенерировать его
   заново, и он снова проходит валидацию.
 
-Резервный режим `reserve.fallback_official` включается только при
+Резервный режим `agent.fallback.fallback_official` включается только при
 `LLMFailure` и только для однозначной численности; иначе возвращает
 «GigaChat временно недоступен». Ошибки безопасности не маскируются резервным
 режимом.
@@ -369,9 +394,9 @@ sequenceDiagram
 
 1. если `metric_spec.metric` ∈ `{turnover, salary, age, movement, share}` и
    годы/предприятия проходят проверку — вопрос собирается из спецификации и
-   исполняется `verified.run()` (`mode_source='official_verified'`);
-2. иначе исполняется `runtime.result(sql, params)` — read-only SQL с
-   авторизатором (`mode_source='official'`);
+   исполняется `agent.tools.verified.run()` (`mode_source='official_verified'`);
+2. иначе исполняется `semantic.executor.result(sql, params)` — read-only SQL
+   с авторизатором (`mode_source='official'`);
 3. `ValueError`/`sqlite3.Error` → `422`.
 
 `/overview` считает `rate = 100 × Σ добровольных увольнений /
@@ -385,18 +410,18 @@ sequenceDiagram
 | Эшелон | Где | Что предотвращает |
 | --- | --- | --- |
 | Ограничение входа | `RequestLimits`, `schemas.Ask/Refresh/CandidateConnection` | Переполнение тела, частоты, промпта, размеров SQL |
-| Отказ до генерации | `semantic.runtime.ask` | DDL/DML и запросы персональных данных (ФИО, табельный, e-mail, индивидуальный оклад) |
-| Разделение «данные / инструкции» | `semantic.runtime` system prompt, `sql/llm_sql` | Prompt injection через вопрос и историю |
-| Детерминированный разбор намерения | `semantic.intent` | Молчаливая подмена метрики, периода или сущности |
-| Сверка SQL с намерением | `planner.validate_model_sql` | Потеря фильтра/периода/группировки, обход порога пяти сотрудников |
-| Белые списки | `routers.analytics`, `routers.meta`, `verified.NAMES` | Метрики/разрезы/предприятия вне контракта |
-| Параметризация | `semantic.planner`, `verified`, `runtime` | SQL-инъекции |
-| Авторизатор официальной БД | `semantic.runtime.execute` | Персональные колонки и таблицы, неизвестные функции |
+| Отказ до генерации | `agent.runtime.ask`, `agent.guard` | DDL/DML и запросы персональных данных (ФИО, табельный, e-mail, индивидуальный оклад) |
+| Разделение «данные / инструкции» | `agent.prompts` system prompt, `sql/llm_sql` | Prompt injection через вопрос и историю |
+| Детерминированный разбор намерения | `agent.tools.intent` | Молчаливая подмена метрики, периода или сущности |
+| Сверка SQL с намерением | `agent.tools.planner.validate_model_sql` | Потеря фильтра/периода/группировки, обход порога пяти сотрудников |
+| Белые списки | `routers.analytics`, `routers.meta`, `agent.tools.verified.NAMES` | Метрики/разрезы/предприятия вне контракта |
+| Параметризация | `agent.tools.planner`, `agent.tools.verified`, `agent.runtime` | SQL-инъекции |
+| Авторизатор официальной БД | `semantic.executor.execute` | Персональные колонки и таблицы, неизвестные функции |
 | Авторизатор старого пути | `sql.policy.SqlAuthorizer` | Выход за представления, `employee_id`, запись |
 | Read-only соединения | оба исполнителя (`mode=ro`, `query_only=ON`) | Любая запись |
 | Лимиты ресурсов | таймауты, `fetchmany`, `setlimit` | Бесконечные запросы и раздутые ответы |
 | Ограничение загрузки | `routers.candidates` | Файлы > 50 МБ, не-SQLite, `limit` вне 1…500 |
-| Гигиена логов | `core.diagnostics.log_event` | Утечка вопросов, SQL, ключей и ответов модели |
+| Гигиена логов | `agent.diagnostics.log_event` | Утечка вопросов, SQL, ключей и ответов модели |
 | Гигиена выгрузки | `lib/export.js` | CSV/Excel formula injection |
 
 Граница доверия: **LLM и клиент недоверенны**. `history`, `sql` и `parameters`
@@ -494,7 +519,7 @@ production достаточно одного процесса uvicorn. Пути 
 
 ## 11. Тестирование
 
-`npm test` запускает `unittest` из `backend/tests`: 21 модуль, 163 теста, без
+`npm test` запускает `unittest` из `backend/tests`: 22 модуля, 166 тестов, без
 обращений к реальной LLM — `completion`/`call_llm` подменяются заглушками.
 Если `backend/data/hr.db` отсутствует, `scripts/test.mjs` собирает её через
 `backend/data/build.py`.
@@ -513,6 +538,7 @@ production достаточно одного процесса uvicorn. Пути 
 | `test_executor.py`, `test_sql_policy.py` | read-only, лимиты, единые правила доступа к SQL |
 | `test_routing_regressions.py`, `test_reference.py` | возраст, текучесть, справочники старого пути |
 | `test_no_legacy_imports.py` | легаси-модули `metrics`/`planner`/`intent`/`dialogue` не вернулись |
+| `test_agent_module.py` | границы модуля агента: `semantic` не импортирует `agent`, агент не тянет `core`/`sql` |
 
 Эталон ответов — `docs/baseline/*.json`; снимается
 `scripts/capture_baseline.py` с запущенного сервера.
@@ -557,26 +583,25 @@ production достаточно одного процесса uvicorn. Пути 
 
 **Новая проверенная методика:**
 
-1. `backend/app/semantic/verified.py` — добавить ветку `run()` и имя в `NAMES`
+1. `backend/app/agent/tools/verified.py` — добавить ветку `run()` и имя в `NAMES`
    (если нужен фильтр предприятия).
 2. `backend/app/routers/refresh.py` — добавить метрику в `VERIFIED_METRICS`.
 3. `backend/tests/test_semantic_verified.py` — зафиксировать ожидаемые строки.
 
 **Новый детерминированный показатель семантического слоя:**
 
-1. `backend/app/semantic/intent.py` — распознать метрику/период/разрез.
-2. `backend/app/semantic/planner.py` — добавить план в `create_plan()` и
+1. `backend/app/agent/tools/intent.py` — распознать метрику/период/разрез.
+2. `backend/app/agent/tools/planner.py` — добавить план в `create_plan()` и
    правило в `validate_model_sql()`.
-3. `backend/app/semantic/runtime.py` — при необходимости добавить безопасные
+3. `backend/app/semantic/executor.py` — при необходимости добавить безопасные
    колонки в `SAFE_AGGREGATE_COLUMNS`.
 4. `backend/tests/test_semantic_core_regressions.py` — эталонный вопрос.
 
 **Новая метрика старого пути:** `core/models.py` → `core/catalog.py` →
 `core/compiler.py` → тесты.
 
-**Новый провайдер LLM:** `sql/llm_sql.gigachat_completion()` или ветка в
-`generate()`; семантический слой использует тот же
-`app.sql.llm_sql.gigachat_completion`.
+**Новый провайдер LLM:** `agent.llm.gigachat_completion()`; старый путь
+использует тот же клиент через `sql/llm_sql` (реэкспорт).
 
 **Новые данные:** официальная БД и `backend/data/official/*` (DDL, описание,
 эталоны) либо `backend/data/build.py` для компактной БД.

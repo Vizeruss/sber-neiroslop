@@ -10,7 +10,7 @@ from fastapi import Response
 from fastapi.testclient import TestClient
 
 from app import candidates as candidate_db
-from app.core.diagnostics import LLMFailure
+from app.agent.diagnostics import LLMFailure
 from app.main import create_app
 from app.routers import ask as ask_route
 from app.schemas import Ask
@@ -82,7 +82,7 @@ class ProductionRoutesTests(unittest.TestCase):
         self.assertEqual(site['rows'][0]['total'], 283)
 
     def test_ask_answers_supported_question_without_llm(self):
-        with patch('app.semantic.runtime.gigachat_completion') as completion:
+        with patch('app.agent.runtime.gigachat_completion') as completion:
             response = self.client.post(
                 '/ask',
                 json={'question': 'Сколько сотрудников?', 'history': []},
@@ -93,7 +93,7 @@ class ProductionRoutesTests(unittest.TestCase):
         completion.assert_not_called()
 
     def test_ask_refuses_mutations_and_personal_data_before_generation(self):
-        with patch('app.semantic.runtime.gigachat_completion') as completion:
+        with patch('app.agent.runtime.gigachat_completion') as completion:
             mutation = self.client.post(
                 '/ask',
                 json={'question': 'DELETE FROM f_move', 'history': []},
