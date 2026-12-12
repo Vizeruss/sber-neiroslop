@@ -9,12 +9,21 @@ import {
   uid,
 } from "./utils.js";
 import { autoMode, Bars, Chart, ReportCard } from "./Results.jsx";
+import {
+  isProfileRequestCurrent,
+  itemsForProfile,
+} from "./profileState.mjs";
 
 const suggestions = [
   "Численность персонала",
   "Динамика увольнений",
   "Структура подразделений",
   "Распределение по грейдам",
+];
+const demoProfiles = [
+  ["hr_director", "HR-директор"],
+  ["repair_manager", "Руководитель ремонта"],
+  ["maintenance_manager", "Руководитель обслуживания"],
 ];
 const sites = ["", "Сибирская угольная компания", "Сибирский металлургический комбинат", "Тагильский металлургический комбинат", "Управляющая компания", "Уральская ремонтная компания", "Уральский горно-обогатительный комбинат"];
 const departments = ["", "Автотранспортный цех", "Дирекция по информационным технологиям", "Дирекция по персоналу", "Доменный цех", "Железнодорожный цех", "Конвертерный цех", "Механосборочный цех", "Обогатительная фабрика", "Прокатный цех", "Рельсобалочный цех", "Ремонтно-механический цех", "Рудоуправление", "Управление информационных технологий", "Управление обслуживания оборудования", "Управление по персоналу", "Управление ремонта металлургических агрегатов", "Управление ремонта энергетического оборудования", "Управление экономики и финансов", "Финансовая дирекция", "Центральная заводская лаборатория", "Цех ремонта горно-шахтного оборудования", "Цех ремонта горного оборудования", "Цех ремонта металлургического оборудования", "Цех ремонта энергооборудования", "Шахта «Восточная»", "Шахта «Глубокая»", "Энергетический цех", "Энергомеханическая служба", "Энергоцех", "Юридическая дирекция"];
@@ -33,8 +42,19 @@ const months = [
   "Дек",
 ];
 
-function Sidebar({ state, page, menuOpen, onPage, onNewChat, onSwitchChat, onRenameChat, onDeleteChat }) {
-  const currentChat = state.chats.find((chat) => chat.id === state.currentId);
+function Sidebar({
+  chats,
+  currentChat,
+  page,
+  menuOpen,
+  profile,
+  onProfile,
+  onPage,
+  onNewChat,
+  onSwitchChat,
+  onRenameChat,
+  onDeleteChat,
+}) {
   const nav = [
     ["chat", "Ассистент"],
     ["overview", "Обзор"],
@@ -80,7 +100,7 @@ function Sidebar({ state, page, menuOpen, onPage, onNewChat, onSwitchChat, onRen
         </nav>
         <div className="history-label">История диалогов</div>
         <div className="history-list">
-          {state.chats.map((chat, index) => (
+          {chats.map((chat) => (
             <div
               className={`history-item ${chat.id === currentChat?.id ? "selected" : ""}`}
               key={chat.id}
@@ -95,7 +115,7 @@ function Sidebar({ state, page, menuOpen, onPage, onNewChat, onSwitchChat, onRen
               <button
                 title="Переименовать"
                 aria-label={`Переименовать диалог ${chat.title}`}
-                onClick={() => onRenameChat(index)}
+                onClick={() => onRenameChat(chat.id)}
               >
                 ✎
               </button>
@@ -109,7 +129,23 @@ function Sidebar({ state, page, menuOpen, onPage, onNewChat, onSwitchChat, onRen
             </div>
           ))}
         </div>
-        <div className="profile">HR-партнёр · Рабочая область</div>
+        <div className="profile">
+          <label className="profile-label" htmlFor="demo-profile">
+            Демо-профиль (не авторизация)
+          </label>
+          <select
+            id="demo-profile"
+            className="profile-select"
+            value={profile}
+            onChange={(event) => onProfile(event.target.value)}
+          >
+            {demoProfiles.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
       </aside>
     </>
   );
@@ -209,7 +245,14 @@ function ChatView({ chat, busy, onSubmit, onCardProps }) {
   );
 }
 
-function Overview({ year, site, department, onFilterChange, onInvestigate }) {
+function Overview({
+  year,
+  site,
+  department,
+  profile,
+  onFilterChange,
+  onInvestigate,
+}) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -223,6 +266,7 @@ function Overview({ year, site, department, onFilterChange, onInvestigate }) {
         year,
         site,
         department,
+        profile,
       })}`,
     )
       .then((result) => {
@@ -237,7 +281,7 @@ function Overview({ year, site, department, onFilterChange, onInvestigate }) {
     return () => {
       active = false;
     };
-  }, [year, site, department]);
+  }, [year, site, department, profile]);
 
   const top = data?.deviations?.[0];
   const exportOverview = (format) => {
@@ -463,10 +507,15 @@ export default function App() {
   });
   const [busy, setBusy] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [profile, setProfile] = useState("hr_director");
+  const profileRef = useRef(profile);
   const [refreshStatus, setRefreshStatus] = useState("");
-  const currentChat = state.chats.find(
-    (chat) => chat.id === state.currentId,
-  );
+  const profileChats = itemsForProfile(state.chats, profile);
+  const profileReports = itemsForProfile(state.reports, profile);
+  const profilePins = itemsForProfile(state.pins, profile);
+  const currentChat =
+    profileChats.find((chat) => chat.id === state.currentId) ||
+    profileChats[0];
 
   useEffect(() => {
     saveState(state);
@@ -486,12 +535,22 @@ export default function App() {
     setMenuOpen(false);
   };
 
+  const changeProfile = (nextProfile) => {
+    profileRef.current = nextProfile;
+    setProfile(nextProfile);
+  };
+
   const newChat = () => {
     if (!currentChat?.messages.length) {
       changePage("chat");
       return;
     }
-    const chat = { id: uid(), title: "Новый диалог", messages: [] };
+    const chat = {
+      id: uid(),
+      title: "Новый диалог",
+      profile,
+      messages: [],
+    };
     setState((previous) => ({
       ...previous,
       chats: [chat, ...previous.chats],
@@ -505,8 +564,8 @@ export default function App() {
     changePage("chat");
   };
 
-  const renameChat = (index) => {
-    const chat = state.chats[index];
+  const renameChat = (id) => {
+    const chat = state.chats.find((item) => item.id === id);
     if (!chat) return;
     const title = window.prompt("Название диалога", chat.title);
     if (title?.trim()) {
@@ -524,15 +583,25 @@ export default function App() {
   const deleteChat = (id) => {
     if (!window.confirm("Удалить диалог? Отчёты останутся.")) return;
     setState((previous) => {
-      const chats = previous.chats.filter((chat) => chat.id !== id);
-      const nextChats = chats.length
-        ? chats
-        : [{ id: uid(), title: "Новый диалог", messages: [] }];
+      const remaining = previous.chats.filter((chat) => chat.id !== id);
+      let scopedChats = itemsForProfile(remaining, profile);
+      if (!scopedChats.length) {
+        const newChat = {
+          id: uid(),
+          title: "Новый диалог",
+          profile,
+          messages: [],
+        };
+        remaining.push(newChat);
+        scopedChats = [newChat];
+      }
       return {
         ...previous,
-        chats: nextChats,
+        chats: remaining,
         currentId:
-          previous.currentId === id ? nextChats[0].id : previous.currentId,
+          previous.currentId === id
+            ? scopedChats[0].id
+            : previous.currentId,
       };
     });
   };
@@ -540,6 +609,7 @@ export default function App() {
   const submitQuestion = async (question) => {
     if (busy || !question.trim() || !currentChat) return;
     const text = question.trim();
+    const requestProfile = profile;
     const chatId = currentChat.id;
     const messageId = uid();
     const history = currentChat.messages
@@ -579,8 +649,17 @@ export default function App() {
       const response = await api("/ask", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: text, history }),
+        body: JSON.stringify({
+          question: text,
+          history,
+          profile: requestProfile,
+        }),
       });
+      if (
+        !isProfileRequestCurrent(requestProfile, profileRef.current)
+      ) {
+        return;
+      }
       if (response.answer || response.clarification) {
         const answer = response.answer || response.clarification;
         setState((previous) => ({
@@ -601,6 +680,7 @@ export default function App() {
       } else {
         const report = {
           ...response,
+          profile: requestProfile,
           mode: ["text", "chart", "table"].includes(response.format)
             ? response.format
             : autoMode(response),
@@ -629,6 +709,11 @@ export default function App() {
         }));
       }
     } catch (error) {
+      if (
+        !isProfileRequestCurrent(requestProfile, profileRef.current)
+      ) {
+        return;
+      }
       setState((previous) => ({
         ...previous,
         chats: previous.chats.map((chat) =>
@@ -684,18 +769,30 @@ export default function App() {
 
   const movePin = (report, direction) => {
     setState((previous) => {
-      const index = previous.pins.indexOf(report);
+      const scopedPins = itemsForProfile(previous.pins, profile);
+      const index = scopedPins.indexOf(report);
       const nextIndex = index + direction;
-      if (index < 0 || nextIndex < 0 || nextIndex >= previous.pins.length) {
+      if (
+        index < 0 ||
+        nextIndex < 0 ||
+        nextIndex >= scopedPins.length
+      ) {
         return previous;
       }
       const pins = [...previous.pins];
-      [pins[index], pins[nextIndex]] = [pins[nextIndex], pins[index]];
+      const currentIndex = pins.indexOf(report);
+      const nextReport = scopedPins[nextIndex];
+      const nextReportIndex = pins.indexOf(nextReport);
+      [pins[currentIndex], pins[nextReportIndex]] = [
+        pins[nextReportIndex],
+        pins[currentIndex],
+      ];
       return { ...previous, pins };
     });
   };
 
   const refreshReport = async (report, quiet = false) => {
+    const requestProfile = report.profile || "hr_director";
     try {
       const refreshed = await api("/refresh", {
         method: "POST",
@@ -704,14 +801,25 @@ export default function App() {
           sql: report.sql,
           metric_spec: report.metric_spec,
           parameters: report.parameters,
+          profile: requestProfile,
         }),
       });
+      if (
+        !isProfileRequestCurrent(requestProfile, profileRef.current)
+      ) {
+        return false;
+      }
       replaceReport(report, {
         ...refreshed,
         refreshed: new Date().toISOString(),
       });
       return true;
     } catch {
+      if (
+        !isProfileRequestCurrent(requestProfile, profileRef.current)
+      ) {
+        return false;
+      }
       if (!quiet) {
         window.alert("Не удалось обновить показатель. Предыдущий результат сохранён.");
       }
@@ -720,7 +828,7 @@ export default function App() {
   };
 
   const refreshAll = async () => {
-    const snapshot = [...state.pins];
+    const snapshot = [...profilePins];
     const results = [];
     for (const report of snapshot) {
       results.push(await refreshReport(report, true));
@@ -748,9 +856,12 @@ export default function App() {
   return (
     <div className={`app-shell ${menuOpen ? "menu-open" : ""}`}>
       <Sidebar
-        state={state}
+        chats={profileChats}
+        currentChat={currentChat}
         page={page}
         menuOpen={menuOpen}
+        profile={profile}
+        onProfile={changeProfile}
         onPage={changePage}
         onNewChat={newChat}
         onSwitchChat={switchChat}
@@ -783,6 +894,7 @@ export default function App() {
           {page === "overview" && (
             <Overview
               {...filters}
+              profile={profile}
               onFilterChange={(changes) =>
                 setFilters((previous) => ({ ...previous, ...changes }))
               }
@@ -791,7 +903,7 @@ export default function App() {
           )}
           {page === "dashboard" && (
             <Dashboard
-              pins={state.pins}
+              pins={profilePins}
               status={refreshStatus}
               onRefreshAll={refreshAll}
               onCardProps={(report) => cardProps(report, true)}
@@ -799,7 +911,7 @@ export default function App() {
           )}
           {page === "reports" && (
             <ReportsView
-              reports={state.reports}
+              reports={profileReports}
               onCardProps={(report) => cardProps(report)}
             />
           )}

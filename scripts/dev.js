@@ -49,7 +49,16 @@ console.log("FastAPI:  http://127.0.0.1:8000");
 const children = [
   spawn(
   pythonInVenv,
-  ["-m", "uvicorn", "api:app", "--reload"],
+  [
+    "-m",
+    "uvicorn",
+    "api:app",
+    "--reload",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    "8000",
+  ],
   { cwd: root, stdio: "inherit" }
   ),
   spawn(process.execPath, [vite, "--config", path.join(root, "vite.config.js")], {

@@ -6,7 +6,13 @@ from functools import lru_cache
 
 from .planner import create_plan, validate_model_sql
 from .intent import parse_intent
-from .source import connect, model_context
+from .source import access_authorizer, connect, model_context
+from .access import (
+    access_denied,
+    access_denial_answer,
+    assert_sql_access,
+    profile_scope,
+)
 from textsql import gigachat_completion
 from core.diagnostics import LLMFailure, log_event
 
@@ -33,7 +39,9 @@ def context():
     return model_context()
 
 
-def execute(sql, params=(), safe_aggregate=False):
+def execute(sql, params=(), safe_aggregate=False, access_scope=None):
+    if access_scope is not None:
+        assert_sql_access(sql, access_scope)
     if (
         not isinstance(sql, str)
         or len(sql.encode("utf-8")) > 12000
@@ -42,15 +50,23 @@ def execute(sql, params=(), safe_aggregate=False):
     ):
         raise ValueError("Разрешены только запросы SELECT/WITH")
 
-    with connect() as connection:
+    with connect(access_scope=access_scope) as connection:
+        connection.set_authorizer(None)
         tables = {
             row[0]
             for row in connection.execute(
-                "SELECT name FROM sqlite_master WHERE type IN ('table','view')"
+                """SELECT name FROM sqlite_master WHERE type IN ('table','view')
+                   UNION ALL
+                   SELECT name FROM sqlite_temp_master
+                   WHERE type IN ('table','view')"""
             )
         }
 
-        def authorize(action, table, column, *_):
+        scope_authorize = access_authorizer(access_scope)
+
+        def authorize(action, table, column, database, source):
+            if scope_authorize(action, table, column, database, source) == sqlite3.SQLITE_DENY:
+                return sqlite3.SQLITE_DENY
             if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_RECURSIVE):
                 return sqlite3.SQLITE_OK
             if action == sqlite3.SQLITE_READ:
@@ -95,8 +111,14 @@ def result(
     intent=None,
     methodology=None,
     column_labels=None,
+    access_scope=None,
 ):
-    response = execute(sql, params, safe_aggregate=safe_aggregate)
+    response = execute(
+        sql,
+        params,
+        safe_aggregate=safe_aggregate,
+        access_scope=access_scope,
+    )
     rows = response["rows"]
     if column_labels and len(column_labels) == len(response["columns"]):
         response["columns"] = list(column_labels)
@@ -220,7 +242,8 @@ def _format_override(intent, model_format):
     return requested if requested != "auto" else model_format
 
 
-def ask(question, history):
+def ask(question, history, *, profile="hr_director"):
+    access_scope = profile_scope(profile)
     if re.search(
         r"\b(?:удали|удалить|удаление|drop|delete|truncate|update|insert|alter|create)\b",
         question,
@@ -233,9 +256,13 @@ def ask(question, history):
         re.I,
     ):
         return {"answer": "Персональные данные и индивидуальные оклады недоступны."}
+    if access_denied(question, None, access_scope):
+        return {"answer": access_denial_answer()}
 
     safe_history, previous = _read_history(history)
     intent = parse_intent(question, previous)
+    if access_denied(question, intent, access_scope):
+        return {"answer": access_denial_answer()}
     if intent.get("clarification"):
         return {"answer": intent["clarification"]}
 
@@ -252,6 +279,7 @@ def ask(question, history):
             intent=plan["intent"],
             methodology=plan["methodology"],
             column_labels=plan["columns"],
+            access_scope=access_scope,
         )
         if plan.get("add_changes"):
             response = _add_comparison_changes(response)
@@ -284,6 +312,12 @@ HIRE относится к ou_to, TERM к ou_from; TRANSFER не включае�
 Для фильтра предприятия или подразделения используй v_org_path и точную сущность из entities, чтобы включить дочерние OU. Для снимков используй JOIN v_org_path path ON path.ou_id=h.ou_id AND h.rep_dt BETWEEN path.dt_beg AND path.dt_end; для событий — JOIN v_org_path path ON path.ou_id=m.ou_from (TERM) или path.ou_id=m.ou_to (HIRE) AND m.mv_dt BETWEEN path.dt_beg AND path.dt_end. Фильтруй по каноническому path.ent_name либо разреши ou_id через d_org по точному имени, а затем фильтруй fact CTE по path.ent_ou_id; никогда не фильтруй факты только по прямому ou_id предприятия.
 Свободный SQL должен возвращать агрегаты, а не строки фактов; группы меньше пяти не показывай.
 Верни только агрегированные результаты; SQL должен быть read-only."""
+    if access_scope.direction_type is not None:
+        system += (
+            "\nРоль — руководитель направления. Для всех фактов применяй только "
+            f"официальный тип подразделения {access_scope.direction_type}. "
+            "Не возвращай данные другого направления."
+        )
     model_intent = json.loads(json.dumps(intent, ensure_ascii=False))
     for entity in model_intent.get("entities", []):
         entity.pop("ids", None)
@@ -293,6 +327,10 @@ HIRE относится к ou_to, TERM к ou_from; TRANSFER не включае�
         "semantic": context(),
         "required_intent": model_intent,
     }
+    if access_scope.direction_type is not None:
+        payload["required_intent"]["access_scope"] = {
+            "direction_type": access_scope.direction_type,
+        }
     if plan is None and intent.get("metrics"):
         payload["required_intent"]["sql_planning"] = (
             "Не удалось безопасно скомпилировать этот допустимый составной запрос; "
@@ -344,6 +382,7 @@ HIRE относится к ou_to, TERM к ou_from; TRANSFER не включае�
                 str(response_plan.get("title", "Кадровая аналитика")),
                 intent=intent,
                 methodology="SQL GigaChat проверен на соответствие показателю, периоду, фильтрам и уровню группировки.",
+                access_scope=access_scope,
             )
             log_event("sql_generation", outcome="valid", attempt=attempt)
             return response

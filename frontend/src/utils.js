@@ -35,7 +35,12 @@ export function createInitialState() {
     console.error("Не удалось прочитать сохранённые данные", error);
   }
 
-  const reports = Array.isArray(saved.reports) ? saved.reports : [];
+  const reports = (Array.isArray(saved.reports) ? saved.reports : []).map(
+    (report) => ({
+      ...report,
+      profile: report.profile || "hr_director",
+    }),
+  );
   const restoreMessages = (messages) =>
     (Array.isArray(messages) ? messages : []).map((message) => {
       const reportIndex = Number.isInteger(message.idx) ? message.idx : -1;
@@ -54,6 +59,7 @@ export function createInitialState() {
 
   let chats = (Array.isArray(saved.chats) ? saved.chats : []).map((chat) => ({
     ...chat,
+    profile: chat.profile || "hr_director",
     messages: restoreMessages(chat.messages),
   }));
 
@@ -62,9 +68,25 @@ export function createInitialState() {
       {
         id: uid(),
         title: saved.messages?.[0]?.q?.slice(0, 55) || "Новый диалог",
+        profile: "hr_director",
         messages: restoreMessages(saved.messages),
       },
     ];
+  }
+
+  for (const profile of [
+    "hr_director",
+    "repair_manager",
+    "maintenance_manager",
+  ]) {
+    if (!chats.some((chat) => chat.profile === profile)) {
+      chats.push({
+        id: uid(),
+        title: "Новый диалог",
+        profile,
+        messages: [],
+      });
+    }
   }
 
   const currentId = chats.some((chat) => chat.id === saved.current)
@@ -91,6 +113,7 @@ export function saveState(state) {
         chats: state.chats.map((chat) => ({
           id: chat.id,
           title: chat.title,
+          profile: chat.profile || "hr_director",
           messages: chat.messages.map((message) => ({
             q: message.q,
             answer: message.answer,

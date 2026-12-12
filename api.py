@@ -61,6 +61,11 @@ class Ask(BaseModel):
         default_factory=list,
         max_length=30
     )
+    profile: Literal[
+        "hr_director",
+        "repair_manager",
+        "maintenance_manager",
+    ] = "hr_director"
 
 
 class CandidateConnection(BaseModel):
@@ -75,6 +80,7 @@ class CandidateConnection(BaseModel):
 
 
 from semantic.runtime import ask as official_ask, result, execute
+from semantic.access import profile_scope
 from semantic.source import connect
 
 @app.post('/ask')
@@ -84,11 +90,15 @@ def ask(body: Ask, response: Response):
     response.headers['X-Request-ID'] = request_id
     log_event('request_start', route='ask')
     try:
-        return official_ask(body.question, body.history)
+        return official_ask(body.question, body.history, profile=body.profile)
     except LLMFailure as exc:
         log_event('request_error', route='ask', stage=exc.stage, reason=exc.reason)
         from semantic.reserve import fallback_official
-        return fallback_official(body.question, body.history)
+        return fallback_official(
+            body.question,
+            body.history,
+            profile=body.profile,
+        )
     except Exception as exc:
         log_event('request_error', route='ask', error_type=type(exc).__name__)
         raise HTTPException(503,'Не удалось выполнить аналитический запрос') from None
@@ -189,13 +199,19 @@ async def candidates_upload(
 
 
 @app.get('/overview')
-def overview(year:int=2026,site:str='',department:str=''):
+def overview(
+    year:int=2026,
+    site:str='',
+    department:str='',
+    profile:Literal["hr_director","repair_manager","maintenance_manager"]="hr_director",
+):
+    access_scope = profile_scope(profile)
     if not 2022<=year<=2026: raise HTTPException(400,'Unsupported year')
     end=f'{year}-'+('11-30' if year==2026 else '12-31'); start=f'{year}-01-01'
     where=''; args=[]
     for col,val in [('ent_name',site),('shop_name',department)]:
         if val: where+=f' AND p.{col}=?';args.append(val)
-    with connect() as c:
+    with connect(access_scope=access_scope) as c:
         trend=[];vol=0
         for m in range(1,12 if year==2026 else 13):
             day=date(year,m,calendar.monthrange(year,m)[1]).isoformat(); first=f'{year}-{m:02d}-01'
@@ -209,7 +225,14 @@ def overview(year:int=2026,site:str='',department:str=''):
     return dict(headcount=trend[-1]['headcount'],rate=100*vol/avg if avg else 0,average=avg,trend=trend,groups=groups,deviations=[],period_end=end,synthetic=True,**{k:sum(t[k] for t in trend) for k in ('hire','dismissal','transfer')})
 
 @app.get('/analytics')
-def analytics(metric:str='headcount',year:int=2026,site:str='',group:str|None=None):
+def analytics(
+    metric:str='headcount',
+    year:int=2026,
+    site:str='',
+    group:str|None=None,
+    profile:Literal["hr_director","repair_manager","maintenance_manager"]="hr_director",
+):
+    access_scope = profile_scope(profile)
     if not 2022<=year<=2026: raise HTTPException(400,'Unsupported year')
     dims={'site':'p.ent_name','department':'p.shop_name','grade':'h.grade_cd'}
     if group and group not in dims: raise HTTPException(400,'Unsupported group')
@@ -222,17 +245,23 @@ def analytics(metric:str='headcount',year:int=2026,site:str='',group:str|None=No
     else: raise HTTPException(400,'Unsupported metric')
     if site: where+=' AND p.ent_name=?';params.append(site)
     sql=f'SELECT {dim+" AS "+group+", " if dim else ""}{agg} AS total FROM {source} WHERE {where}'+(f' GROUP BY {dim} ORDER BY {dim}' if dim else '')
-    r=execute(sql,params)
+    r=execute(sql,params,access_scope=access_scope)
     return {'metric':metric,'period_end':end,'rows':[dict(zip(r['columns'],row)) for row in r['rows']],'sql':sql,'parameters':params,'synthetic':True}
 
 class Refresh(BaseModel):
     metric_spec:dict|None=None
     parameters:list=Field(default_factory=list,max_length=100)
     sql:str=Field(min_length=1,max_length=12000)
+    profile: Literal[
+        "hr_director",
+        "repair_manager",
+        "maintenance_manager",
+    ] = "hr_director"
 
 @app.post('/refresh')
 def refresh(body:Refresh):
     try:
+        access_scope = profile_scope(body.profile)
         spec=body.metric_spec or {}
         if spec.get('metric') in ('turnover','salary','age','movement','share'):
             from semantic.verified import run,NAMES
@@ -240,6 +269,10 @@ def refresh(body:Refresh):
             years=spec.get('years',[]); sites=spec.get('sites',[])
             if not years or not all(type(y) is int and 2022<=y<=2026 for y in years) or not all(x in NAMES.values() for x in sites): raise ValueError('Invalid spec')
             q=names[spec['metric']]+' '+ ' '.join(map(str,years))+' '+ ' '.join(sites)+(' по предприятиям' if spec.get('group') else '')
-            return run(q)
-        return result(body.sql,params=body.parameters)
+            return run(q, access_scope=access_scope)
+        return result(
+            body.sql,
+            params=body.parameters,
+            access_scope=access_scope,
+        )
     except (ValueError,sqlite3.Error): raise HTTPException(422,'SQL rejected')

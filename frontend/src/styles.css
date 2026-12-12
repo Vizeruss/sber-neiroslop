@@ -185,6 +185,16 @@ nav button.active,
   font-size: 12px;
 }
 
+.profile-label {
+  display: block;
+  margin-bottom: 6px;
+}
+
+.profile-select {
+  width: 100%;
+  min-height: 38px;
+}
+
 .main {
   display: flex;
   flex: 1;
