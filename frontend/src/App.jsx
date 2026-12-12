@@ -105,6 +105,7 @@ export default function App() {
           question: message.q,
           answer: message.answer,
           sql: message.r?.sql,
+          parameters: message.r?.parameters,
           title: message.r?.title,
           format: message.r?.format || message.r?.mode,
           metric_spec: message.r?.metric_spec,
@@ -257,6 +258,7 @@ export default function App() {
         body: JSON.stringify({
           sql: report.sql,
           metric_spec: report.metric_spec,
+          parameters: report.parameters,
         }),
       });
       replaceReport(report, {

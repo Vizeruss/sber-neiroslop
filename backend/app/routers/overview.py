@@ -2,19 +2,19 @@
 
 from fastapi import APIRouter, HTTPException
 
+from app import settings
 from app.overview import build_overview
-from app.settings import DB_PATH, REPORT_END
 
 router = APIRouter()
 
 
 @router.get('/overview')
 def overview(
-    year: int = REPORT_END.year,
+    year: int = settings.OFFICIAL_END.year,
     site: str = '',
     department: str = '',
 ):
     try:
-        return build_overview(DB_PATH, year, site, department)
+        return build_overview(year, site, department)
     except ValueError:
         raise HTTPException(400, 'Unsupported year') from None

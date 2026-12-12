@@ -1,9 +1,18 @@
 """Настройки бэкенда.
 
-Единственное место, где вычисляются пути к базе, собранному фронтенду и
-сертификату, задана граница отчётного периода и лимиты запросов. Каждый путь
+Единственное место, где вычисляются пути к базам, собранному фронтенду и
+сертификату, заданы границы отчётных периодов и лимиты запросов. Каждый путь
 и лимит переопределяется переменной окружения, поэтому приложение можно
 запускать из любого каталога.
+
+В проекте две базы:
+
+* `hr.db` — компактная синтетическая БД представлений `workforce`/`hr_events`,
+  которую пересоздаёт `backend/data/build.py`; её использует старый
+  структурированный путь (`app.core.service`) и его тесты;
+* официальный синтетический датасет кейса `hr_synthetic.sqlite` в
+  `backend/data/official/` — источник продакшн-аналитики семантического слоя
+  `app.semantic` (6 предприятий, данные с 01.2022 по 30.11.2026).
 """
 
 import os
@@ -17,6 +26,12 @@ PROJECT_ROOT = BACKEND_DIR.parent
 # и сборка БД берут даты отсюда.
 REPORT_START = date(2023, 1, 1)
 REPORT_END = date(2026, 11, 30)
+
+# Границы официального датасета: снимки численности начинаются в январе 2022,
+# последний закрытый месяц — ноябрь 2026. Семантический слой принимает годы
+# из этого диапазона.
+OFFICIAL_START = date(2022, 1, 1)
+OFFICIAL_END = REPORT_END
 
 
 def _path(name, default):
@@ -32,6 +47,8 @@ def _integer(name, default):
 
 
 DB_PATH = _path('DB_PATH', BACKEND_DIR / 'data' / 'hr.db')
+OFFICIAL_DIR = _path('OFFICIAL_DIR', BACKEND_DIR / 'data' / 'official')
+OFFICIAL_DB = _path('OFFICIAL_DB', OFFICIAL_DIR / 'hr_synthetic.sqlite')
 WEB_DIST = _path('WEB_DIST', PROJECT_ROOT / 'frontend' / 'dist')
 ENV_FILE = BACKEND_DIR / '.env'
 CA_BUNDLE = _path(

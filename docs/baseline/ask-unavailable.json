@@ -1,16 +1,63 @@
 {
+  "chart_type": "auto",
   "columns": [
-    "total"
+    "Сотрудники старше 50 лет"
   ],
   "format": "text",
-  "mode_source": "template",
+  "methodology": "Агрегаты по активным назначениям; результирующие группы менее 5 сотрудников скрыты.",
+  "metric_spec": {
+    "age_threshold": {
+      "direction": "gt",
+      "years": 50
+    },
+    "category_codes": [],
+    "clarification": null,
+    "comparison": false,
+    "custom_window": false,
+    "education_codes": [],
+    "entities": [],
+    "followup": false,
+    "format": "auto",
+    "grade_codes": [],
+    "group": false,
+    "groups": [],
+    "limit": null,
+    "metric": "age_count",
+    "metrics": [
+      "age_count"
+    ],
+    "organizational_type": null,
+    "period": {
+      "end_exclusive": "2026-12-01",
+      "explicit": false,
+      "kind": "default_snapshot",
+      "start": "2026-11-30",
+      "years": []
+    },
+    "question": "Сколько сотрудников старше 50 лет",
+    "requires_period": false,
+    "sex_filter": null,
+    "sites": [],
+    "supported": true,
+    "years": []
+  },
+  "mode": "text",
+  "mode_source": "official_aggregate",
+  "parameters": [
+    "2026-11-30",
+    "2026-11-30",
+    "2026-11-30",
+    "2026-11-30",
+    50
+  ],
   "rows": [
     [
-      8033
+      732
     ]
   ],
-  "sql": "SELECT COUNT(*) AS total FROM workforce WHERE valid_from <= '2026-11-30' AND (valid_to IS NULL OR valid_to > '2026-11-30') LIMIT 100",
+  "show_summary": true,
+  "sql": "SELECT COUNT(DISTINCT e.emp_id) FROM f_assign a JOIN v_org_path p ON p.ou_id=a.ou_id AND ? BETWEEN p.dt_beg AND p.dt_end JOIN d_pos pos ON pos.pos_id=a.pos_id JOIN d_grade g ON g.grade_cd=a.grade_cd JOIN d_emp e ON e.emp_id=a.emp_id  WHERE a.dt_beg <= ? AND a.dt_end >= ? AND e.birth_dt < date(?, '-' || ? || ' years') HAVING COUNT(DISTINCT a.emp_id) >= 5 ORDER BY 1",
   "synthetic": true,
-  "title": "Численность · 2026",
-  "truncated": false
+  "text_summary": "Сотрудники старше 50 лет: 732",
+  "title": "Кадровая аналитика · ЕВРАЗ · актуальный срез 2026-11-30"
 }

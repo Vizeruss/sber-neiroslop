@@ -28,6 +28,9 @@ jobs:
       - name: Тесты
         run: cd backend && python -m unittest discover -s tests -v
 
+      - name: Эталонные запросы официального датасета
+        run: cd backend && python -m app.semantic.check_reference
+
   frontend:
     name: Фронтенд
     runs-on: ubuntu-latest

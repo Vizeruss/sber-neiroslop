@@ -1,15 +1,14 @@
 {
   "metric": "headcount",
   "parameters": [
-    "2026-11-30",
     "2026-11-30"
   ],
   "period_end": "2026-11-30",
   "rows": [
     {
-      "total": 8033
+      "total": 6354
     }
   ],
-  "sql": "SELECT COUNT(*) AS total FROM workforce WHERE valid_from<=? AND (valid_to IS NULL OR valid_to>?) LIMIT 100",
+  "sql": "SELECT SUM(h.hc) AS total FROM f_hc_month h JOIN v_org_path p ON p.ou_id=h.ou_id WHERE h.rep_dt=?",
   "synthetic": true
 }

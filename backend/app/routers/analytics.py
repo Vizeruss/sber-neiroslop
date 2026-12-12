@@ -1,89 +1,80 @@
-"""Сводная аналитика за год: агрегаты по метрике и группировке."""
+"""Сводная аналитика за год по официальному синтетическому хранилищу.
 
-import sqlite3
-from datetime import date
-from typing import Literal
+Источник — `backend/data/official/hr_synthetic.sqlite`: численность из
+`f_hc_month` и `v_org_path`, движение — из `f_move`. Произвольный SQL здесь не
+принимается: метрика, разрез и предприятие проверяются по белым спискам.
+"""
 
 from fastapi import APIRouter, HTTPException
 
-from app.settings import DB_PATH, REPORT_END, REPORT_START
+from app import settings
+from app.semantic.runtime import execute
 
 router = APIRouter()
 
-METRICS = Literal[
-    'headcount',
-    'hire',
-    'dismissal',
-    'transfer',
-    'grade_change',
-]
+DIMENSIONS = {
+    'site': 'p.ent_name',
+    'department': 'p.shop_name',
+    'grade': 'h.grade_cd',
+}
 
-GROUPS = Literal['site', 'department', 'grade']
+MOVEMENT_TYPES = {
+    'hire': 'HIRE',
+    'dismissal': 'TERM',
+    'transfer': 'TRANSFER',
+}
 
 
 @router.get('/analytics')
 def analytics(
-    metric: METRICS = 'headcount',
-    year: int = REPORT_END.year,
-    site: str | None = None,
-    group: GROUPS | None = None,
+    metric: str = 'headcount',
+    year: int = settings.OFFICIAL_END.year,
+    site: str = '',
+    group: str | None = None,
 ):
-    if not REPORT_START.year <= year <= REPORT_END.year:
+    if not settings.OFFICIAL_START.year <= year <= settings.OFFICIAL_END.year:
         raise HTTPException(400, 'Unsupported year')
+    if group is not None and group not in DIMENSIONS:
+        raise HTTPException(400, 'Unsupported group')
 
-    end = min(
-        date(year, 12, 31),
-        REPORT_END,
-    ).isoformat()
-
-    start = date(year, 1, 1).isoformat()
+    end = f'{year}-' + ('11-30' if year == settings.OFFICIAL_END.year else '12-31')
+    dimension = DIMENSIONS.get(group)
 
     if metric == 'headcount':
-        source = 'workforce'
-        where = (
-            'valid_from<=? AND '
-            '(valid_to IS NULL OR valid_to>?)'
-        )
-        params = [end, end]
-
+        source = 'f_hc_month h JOIN v_org_path p ON p.ou_id=h.ou_id'
+        condition = 'h.rep_dt=?'
+        params = [end]
+        aggregate = 'SUM(h.hc)'
+    elif metric in MOVEMENT_TYPES:
+        if group == 'grade':
+            raise HTTPException(400, 'Movement by grade unavailable')
+        side = 'ou_from' if metric == 'dismissal' else 'ou_to'
+        source = f'f_move m JOIN v_org_path p ON p.ou_id=m.{side}'
+        condition = 'm.mv_type=? AND m.mv_dt BETWEEN ? AND ?'
+        params = [MOVEMENT_TYPES[metric], f'{year}-01-01', end]
+        aggregate = 'COUNT(*)'
     else:
-        source = 'hr_events'
-        where = (
-            'event_type=? AND '
-            'event_date BETWEEN ? AND ?'
-        )
-        params = [metric, start, end]
+        raise HTTPException(400, 'Unsupported metric')
 
     if site:
-        where += ' AND site=?'
+        condition += ' AND p.ent_name=?'
         params.append(site)
 
     sql = (
-        f'SELECT {group + ", " if group else ""}'
-        f'COUNT(*) AS total FROM {source} WHERE {where}'
-        + (
-            f' GROUP BY {group} ORDER BY {group}'
-            if group else ''
-        )
-        + ' LIMIT 100'
+        f'SELECT {dimension + " AS " + group + ", " if dimension else ""}'
+        f'{aggregate} AS total FROM {source} WHERE {condition}'
+        + (f' GROUP BY {dimension} ORDER BY {dimension}' if dimension else '')
     )
 
-    with sqlite3.connect(
-        DB_PATH.as_uri() + '?mode=ro',
-        uri=True,
-    ) as connection:
-        connection.row_factory = sqlite3.Row
-        connection.execute('PRAGMA query_only=ON')
-
-        rows = [
-            dict(row)
-            for row in connection.execute(sql, params)
-        ]
+    result = execute(sql, params)
 
     return {
         'metric': metric,
         'period_end': end,
-        'rows': rows,
+        'rows': [
+            dict(zip(result['columns'], row))
+            for row in result['rows']
+        ],
         'sql': sql,
         'parameters': params,
         'synthetic': True,

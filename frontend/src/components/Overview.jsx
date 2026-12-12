@@ -117,7 +117,7 @@ export function Overview({ year, site, department, onFilterChange, onInvestigate
           <div className="stats-grid">
             {[
               ["Численность", data.headcount],
-              ["Коэффициент увольнений", `${data.rate.toFixed(2)}%`],
+              ["Текучесть кадров", `${data.rate.toFixed(2)}%`],
               ["Принято", data.hire],
               ["Уволено", data.dismissal],
               ["Переводы", data.transfer],
@@ -166,7 +166,7 @@ export function Overview({ year, site, department, onFilterChange, onInvestigate
               <p>Значительного превышения не выявлено.</p>
             )}
             <p className="muted">
-              Все увольнения / средняя численность на конец месяца × 100%.
+              Добровольные увольнения / средняя численность на конец месяца × 100%.
             </p>
           </div>
         </>

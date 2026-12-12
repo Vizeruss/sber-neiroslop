@@ -4,16 +4,20 @@ __pycache__/
 .env
 node_modules/
 dist/
+build/
 
 # Артефакты и данные, которые пересоздаются build.py
-hr.db
 *.db
+*.db-journal
 
-# Локальные отчёты и кеши инструментов
+# Временные файлы и локальные кеши инструментов
+tmp/
+*.tmp
 .acl-recovery/
 .pytest_cache/
 .ruff_cache/
 logs/
+*.log
 
 # Секреты: корпоративный корневой сертификат GigaChat
 *.crt

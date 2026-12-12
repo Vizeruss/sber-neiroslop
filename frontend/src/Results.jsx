@@ -174,6 +174,41 @@ export function Chart({ report }) {
     return <div className="num">{rows[0][0]}</div>;
   }
 
+  if (report.chart_type === "pie") {
+    const idx = columns.findIndex((c) => /доля|share/i.test(c));
+    const i = idx > 0 ? idx : 1;
+    const total = rows.reduce((a, r) => a + Number(r[i]), 0);
+    if (total > 0 && rows.every((r) => Number.isFinite(r[i]) && r[i] >= 0)) {
+      let pos = 0;
+      const colors = [...palette, "#a56b44", "#e5ad80"];
+      const stops = rows.map((r, j) => {
+        const start = pos;
+        pos += (100 * r[i]) / total;
+        return `${colors[j % colors.length]} ${start}% ${pos}%`;
+      });
+      return (
+        <div>
+          <div
+            style={{
+              width: 200,
+              height: 200,
+              borderRadius: "50%",
+              margin: "16px auto",
+              background: `conic-gradient(${stops.join(",")})`,
+            }}
+          />
+          <div className="chart-legend">
+            {rows.map((r, j) => (
+              <span key={j} style={{ color: colors[j % colors.length] }}>
+                {r[0]}: {((100 * r[i]) / total).toFixed(2)}%
+              </span>
+            ))}
+          </div>
+        </div>
+      );
+    }
+  }
+
   const numeric =
     columns.length > 1 &&
     columns.slice(1).every((_, index) =>
@@ -187,6 +222,8 @@ export function Chart({ report }) {
     return <DataTable report={normalized} />;
   }
   if (
+    report.chart_type !== "bar" &&
+    report.chart_type !== "line" &&
     columns.length === 2 &&
     rows.every((row) => row[1] >= 0) &&
     !annualComparison &&
@@ -203,8 +240,10 @@ export function Chart({ report }) {
   const top = integer ? low + step * 4 : high;
   const y = (value) => 145 - ((value - low) / (top - low)) * 125;
   const x = (index) => 48 + (index * 540) / Math.max(1, rows.length - 1);
-  const temporal = !annualComparison &&
-    /month|date|year|месяц|год|дата|period|период/i.test(columns[0]);
+  const temporal = report.chart_type === "line" ||
+    (report.chart_type !== "bar" &&
+      !annualComparison &&
+      /month|date|year|месяц|год|дата|period|период/i.test(columns[0]));
   const labelStep = Math.ceil(rows.length / 12);
 
   return (
@@ -352,6 +391,10 @@ export function autoMode(report) {
 }
 
 function sourceLabel(report) {
+  if (report.mode_source === "official_verified") return "ЕВРАЗ · Проверенная методика";
+  if (report.mode_source === "official") return "ЕВРАЗ · Text-to-SQL";
+  if (report.mode_source === "official_aggregate") return "ЕВРАЗ · Безопасный агрегат";
+  if (report.mode_source === "fallback") return "Резервный режим (LLM недоступна)";
   if (report.mode_source === "metric") return "Проверенная формула";
   if (report.mode_source === "template") return "Резервный режим (SQL-шаблон)";
   if (report.mode_source === "llm") {

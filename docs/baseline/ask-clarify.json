@@ -1,4 +1,59 @@
 {
-  "answer": "Не удалось однозначно определить один поддерживаемый показатель. Уточните численность, приём, увольнения, переводы или изменения грейдов.",
-  "mode_source": "fallback"
+  "chart_type": "auto",
+  "columns": [
+    "Численность"
+  ],
+  "format": "text",
+  "methodology": "Списочная численность на конец отчётного месяца; FTE — сумма ставок.",
+  "metric_spec": {
+    "age_threshold": null,
+    "category_codes": [],
+    "clarification": null,
+    "comparison": false,
+    "custom_window": false,
+    "education_codes": [],
+    "entities": [],
+    "followup": false,
+    "format": "auto",
+    "grade_codes": [],
+    "group": false,
+    "groups": [],
+    "limit": null,
+    "metric": "headcount",
+    "metrics": [
+      "headcount"
+    ],
+    "organizational_type": null,
+    "period": {
+      "end_exclusive": "2026-12-01",
+      "explicit": false,
+      "kind": "default_snapshot",
+      "start": "2026-11-30",
+      "years": []
+    },
+    "question": "Сколько людей в подразделении",
+    "requires_period": false,
+    "result_columns": [
+      "Численность"
+    ],
+    "sex_filter": null,
+    "sites": [],
+    "supported": true,
+    "years": []
+  },
+  "mode": "text",
+  "mode_source": "official",
+  "parameters": [
+    "2026-11-30"
+  ],
+  "rows": [
+    [
+      6354
+    ]
+  ],
+  "show_summary": true,
+  "sql": "SELECT SUM(h.hc) FROM f_hc_month h JOIN v_org_path p ON p.ou_id=h.ou_id AND h.rep_dt BETWEEN p.dt_beg AND p.dt_end WHERE h.rep_dt = ? HAVING SUM(h.hc) >= 5 ORDER BY 1",
+  "synthetic": true,
+  "text_summary": "Численность: 6354",
+  "title": "Кадровая аналитика · ЕВРАЗ · актуальный срез 2026-11-30"
 }

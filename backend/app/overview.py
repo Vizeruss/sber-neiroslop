@@ -1,158 +1,88 @@
-"""Обзорный дашборд: расчёт отдельно от HTTP-слоя.
+"""Обзорный дашборд по официальному синтетическому хранилищу.
 
 Роутер только валидирует параметры и переводит ошибки в HTTP-коды; SQL и
-арифметика живут здесь, поэтому дашборд не обходит слой данных.
+арифметика живут здесь, поэтому дашборд не обходит слой данных. Источник —
+`backend/data/official/hr_synthetic.sqlite`: численность из `f_hc_month` и
+`v_org_path`, движение — из `f_move`, добровольные увольнения — через
+справочник причин `d_term_reason`.
 """
 
 import calendar
-import sqlite3
 from datetime import date
 
-from app.settings import REPORT_END, REPORT_START
+from app import settings
+from app.semantic.source import connect
 
 
-def build_overview(db_path, year, site='', department=''):
-    if not REPORT_START.year <= year <= REPORT_END.year:
+def build_overview(year, site='', department=''):
+    if not settings.OFFICIAL_START.year <= year <= settings.OFFICIAL_END.year:
         raise ValueError('unsupported_year')
 
-    months = REPORT_END.month if year == REPORT_END.year else 12
+    end = f'{year}-' + ('11-30' if year == settings.OFFICIAL_END.year else '12-31')
+    months = settings.OFFICIAL_END.month if year == settings.OFFICIAL_END.year else 12
 
-    filters = ''
+    where = ''
     args = []
-
-    for key, value in (
-        ('site', site),
-        ('department', department),
-    ):
+    for column, value in (('ent_name', site), ('shop_name', department)):
         if value:
-            filters += f' AND {key}=?'
+            where += f' AND p.{column}=?'
             args.append(value)
 
-    with sqlite3.connect(
-        db_path.as_uri() + '?mode=ro',
-        uri=True,
-    ) as connection:
-
-        def head(day):
-            return connection.execute(
-                'SELECT COUNT(*) FROM workforce '
-                'WHERE valid_from<=? AND '
-                '(valid_to IS NULL OR valid_to>?)'
-                + filters,
-                [day, day, *args],
-            ).fetchone()[0]
-
-        def events(start, end):
-            return dict(
-                connection.execute(
-                    'SELECT event_type, COUNT(*) '
-                    'FROM hr_events '
-                    'WHERE event_date BETWEEN ? AND ?'
-                    + filters
-                    + ' GROUP BY event_type',
-                    [start, end, *args],
-                )
-            )
-
+    with connect() as connection:
         trend = []
+        voluntary_dismissals = 0
+
+        def movement(kind, side, first, day, voluntary=False):
+            sql = (
+                f'SELECT COUNT(*) FROM f_move m JOIN v_org_path p ON p.ou_id=m.{side} '
+                + ('JOIN d_term_reason r ON r.reason_cd=m.reason_cd ' if voluntary else '')
+                + 'WHERE m.mv_type=? AND m.mv_dt BETWEEN ? AND ?'
+                + (' AND r.is_vol=1' if voluntary else '')
+                + where
+            )
+            return connection.execute(sql, [kind, first, day, *args]).fetchone()[0]
 
         for month in range(1, months + 1):
-            start = date(year, month, 1).isoformat()
-
-            end = date(
-                year,
-                month,
-                calendar.monthrange(year, month)[1],
-            ).isoformat()
-
-            period_events = events(start, end)
-
+            day = date(year, month, calendar.monthrange(year, month)[1]).isoformat()
+            first = f'{year}-{month:02d}-01'
+            headcount = connection.execute(
+                'SELECT COALESCE(SUM(h.hc), 0) FROM f_hc_month h '
+                'JOIN v_org_path p ON p.ou_id=h.ou_id WHERE h.rep_dt=?' + where,
+                [day, *args],
+            ).fetchone()[0]
+            voluntary_dismissals += movement('TERM', 'ou_from', first, day, True)
             trend.append({
                 'month': month,
-                'headcount': head(end),
-                'hire': period_events.get('hire', 0),
-                'dismissal': period_events.get('dismissal', 0),
-                'transfer': period_events.get('transfer', 0),
+                'headcount': headcount,
+                'hire': movement('HIRE', 'ou_to', first, day),
+                'dismissal': movement('TERM', 'ou_from', first, day),
+                'transfer': movement('TRANSFER', 'ou_to', first, day),
             })
-
-        average = sum(t['headcount'] for t in trend) / months
-
-        totals = {
-            key: sum(t[key] for t in trend)
-            for key in ['hire', 'dismissal', 'transfer']
-        }
-
-        rate = 100 * totals['dismissal'] / average if average else 0
 
         groups = {
             key: connection.execute(
-                f'SELECT {key}, COUNT(*) FROM workforce '
-                'WHERE valid_from<=? AND '
-                '(valid_to IS NULL OR valid_to>?)'
-                + filters
-                + f' GROUP BY {key} ORDER BY {key}',
-                [end, end, *args],
+                f'SELECT {column}, SUM(h.hc) FROM f_hc_month h '
+                'JOIN v_org_path p ON p.ou_id=h.ou_id WHERE h.rep_dt=?'
+                + where
+                + f' GROUP BY {column} ORDER BY 2 DESC',
+                [end, *args],
             ).fetchall()
-            for key in ['department', 'grade']
+            for key, column in (('department', 'p.shop_name'), ('grade', 'h.grade_cd'))
         }
 
-        deviations = []
-
-        if not department:
-            for name, _ in groups['department']:
-                counts = []
-
-                for month in range(1, months + 1):
-                    day = date(
-                        year,
-                        month,
-                        calendar.monthrange(year, month)[1],
-                    ).isoformat()
-
-                    counts.append(
-                        connection.execute(
-                            'SELECT COUNT(*) FROM workforce '
-                            'WHERE valid_from<=? AND '
-                            '(valid_to IS NULL OR valid_to>?)'
-                            + filters
-                            + ' AND department=?',
-                            [day, day, *args, name],
-                        ).fetchone()[0]
-                    )
-
-                dismissed = connection.execute(
-                    "SELECT COUNT(*) FROM hr_events "
-                    "WHERE event_type='dismissal' "
-                    "AND event_date BETWEEN ? AND ?"
-                    + filters
-                    + ' AND department=?',
-                    [
-                        date(year, 1, 1).isoformat(),
-                        end,
-                        *args,
-                        name,
-                    ],
-                ).fetchone()[0]
-
-                mean = sum(counts) / months
-
-                if mean:
-                    department_rate = 100 * dismissed / mean
-
-                    deviations.append({
-                        'department': name,
-                        'rate': department_rate,
-                        'gap': department_rate - rate,
-                    })
+    average = sum(item['headcount'] for item in trend) / len(trend)
 
     return {
         'headcount': trend[-1]['headcount'],
-        **totals,
-        'rate': rate,
+        'rate': 100 * voluntary_dismissals / average if average else 0,
         'average': average,
         'trend': trend,
         'groups': groups,
-        'deviations': sorted(deviations, key=lambda item: -item['gap']),
+        'deviations': [],
         'period_end': end,
         'synthetic': True,
+        **{
+            key: sum(item[key] for item in trend)
+            for key in ('hire', 'dismissal', 'transfer')
+        },
     }

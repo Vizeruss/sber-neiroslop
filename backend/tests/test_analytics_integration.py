@@ -6,11 +6,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 import httpx
-from fastapi import HTTPException, Response
+from fastapi import Response
 
 from app.core.context import ContextManager
 from app.core.diagnostics import LLMFailure, call_llm, log_event
-from app.core.executor import QueryRejected, execute_readonly
+from app.core.executor import execute_readonly
 from app.core.llm_intent import interpret
 from app.core.models import Period, QuerySpec
 from app.core.service import ask
@@ -300,26 +300,18 @@ class LLMIntegrationHardeningTests(unittest.TestCase):
         generate.assert_called_once()
 
     def test_fallback_is_used_for_llm_failure_but_not_security_rejection(self):
-        request = Ask(question='Приём сотрудников за 2025 год')
+        request = Ask(question='Сколько сотрудников?')
         response = Response()
-        with patch('app.core.service.ask', side_effect=LLMFailure('intent', 'transient')), \
-                patch.object(ask_route, 'fallback', return_value={'clarification': 'Уточните один показатель.'}) as reserve:
+        with patch.object(ask_route, 'official_ask', side_effect=LLMFailure('sql', 'transient')), \
+                patch.object(ask_route, 'fallback_official', return_value={'answer': 'Повторите позже.'}) as reserve:
             result = ask_route.ask(request, response)
-        self.assertEqual(result['answer'], 'Уточните один показатель.')
-        self.assertEqual(result['mode_source'], 'fallback')
+        self.assertEqual(result['answer'], 'Повторите позже.')
         self.assertTrue(response.headers['X-Request-ID'])
         reserve.assert_called_once()
 
-        with patch('app.core.service.ask', side_effect=QueryRejected('blocked', 'security')), \
-                patch.object(ask_route, 'fallback') as reserve:
-            with self.assertRaises(HTTPException):
-                ask_route.ask(request, Response())
-        reserve.assert_not_called()
-
-        with patch('app.core.service.ask', side_effect=textsql.UnsafeQuery('blocked', 'restricted_identifier')), \
-                patch.object(ask_route, 'fallback') as reserve:
-            with self.assertRaises(HTTPException):
-                ask_route.ask(request, Response())
+        with patch.object(ask_route, 'fallback_official') as reserve:
+            result = ask_route.ask(Ask(question='DELETE FROM f_move'), Response())
+        self.assertIn('запрещено', result['answer'])
         reserve.assert_not_called()
 
     def test_fallback_never_approximates_composite_or_turnover_requests(self):

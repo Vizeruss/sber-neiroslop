@@ -9,6 +9,9 @@ module.exports = {
     proxy: {
       "/analytics": "http://127.0.0.1:8000",
       "/ask": "http://127.0.0.1:8000",
+      "/candidates": "http://127.0.0.1:8000",
+      "/health": "http://127.0.0.1:8000",
+      "/meta": "http://127.0.0.1:8000",
       "/overview": "http://127.0.0.1:8000",
       "/refresh": "http://127.0.0.1:8000",
     },

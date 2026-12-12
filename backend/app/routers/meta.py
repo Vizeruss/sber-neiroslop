@@ -1,21 +1,44 @@
-"""Справочные данные для интерфейса: предприятия, подразделения, грейды, годы."""
+"""Справочные данные для интерфейса из официального хранилища.
+
+Источник истины — база: предприятия (`ent_name`), цехи и управления
+(`shop_name`) и грейды (`d_grade`) читаются из
+`backend/data/official/hr_synthetic.sqlite`, поэтому фронтенд не хранит
+собственные списки.
+"""
 
 from fastapi import APIRouter
 
-from app.core.service import domains
-from app.settings import DB_PATH, REPORT_END, REPORT_START
+from app import settings
+from app.semantic.source import connect
 
 router = APIRouter()
 
 
+def _distinct(connection, column):
+    return [
+        row[0]
+        for row in connection.execute(
+            f'SELECT DISTINCT {column} FROM v_org_path '
+            f'WHERE {column} IS NOT NULL ORDER BY 1'
+        )
+    ]
+
+
 @router.get('/meta')
 def meta():
-    values = domains(DB_PATH)
+    with connect() as connection:
+        sites = _distinct(connection, 'ent_name')
+        departments = _distinct(connection, 'shop_name')
+        grades = [
+            str(row[0])
+            for row in connection.execute('SELECT grade_cd FROM d_grade ORDER BY grade_cd')
+        ]
+
     return {
-        'sites': list(values['sites']),
-        'departments': list(values['departments']),
-        'grades': list(values['grades']),
-        'years': list(range(REPORT_START.year, REPORT_END.year + 1)),
-        'report_start': REPORT_START.isoformat(),
-        'report_end': REPORT_END.isoformat(),
+        'sites': sites,
+        'departments': departments,
+        'grades': grades,
+        'years': list(range(settings.OFFICIAL_START.year, settings.OFFICIAL_END.year + 1)),
+        'report_start': settings.OFFICIAL_START.isoformat(),
+        'report_end': settings.OFFICIAL_END.isoformat(),
     }
