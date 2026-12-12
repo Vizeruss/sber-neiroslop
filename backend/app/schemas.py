@@ -1,5 +1,7 @@
 """Модели запросов HTTP-контракта."""
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -12,6 +14,19 @@ class Refresh(BaseModel):
     metric_spec: dict | None = None
     parameters: list = Field(default_factory=list, max_length=100)
     sql: str = Field(min_length=1, max_length=12000)
+
+
+class DialogCreate(BaseModel):
+    title: str = Field(default='Новый диалог', min_length=1, max_length=200)
+
+
+class DialogMessageCreate(BaseModel):
+    """Тип и текст сообщения; вложения идут отдельными файлами формы."""
+
+    kind: Literal['user', 'agent'] = Field(default='user', alias='type')
+    message: str = Field(default='', max_length=20000)
+
+    model_config = ConfigDict(populate_by_name=True)
 
 
 class CandidateConnection(BaseModel):

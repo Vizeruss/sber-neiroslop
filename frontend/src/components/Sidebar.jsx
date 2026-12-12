@@ -1,14 +1,33 @@
 import React from "react";
-import { label } from "../lib/labels.js";
+import {
+  Button,
+  DashboardIcon,
+  FileIcon,
+  GridIcon,
+  IconButton,
+  MessageIcon,
+  PlusIcon,
+  Tooltip,
+  TrashIcon,
+} from "../ui/index.js";
 
-export function Sidebar({ state, page, menuOpen, onPage, onNewChat, onSwitchChat, onRenameChat, onDeleteChat }) {
+const nav = [
+  ["chat", "Ассистент", MessageIcon],
+  ["overview", "Обзор", GridIcon],
+  ["dashboard", "Мой дашборд", DashboardIcon],
+  ["reports", "Отчёты", FileIcon],
+];
+
+export function Sidebar({
+  state,
+  page,
+  menuOpen,
+  onPage,
+  onNewChat,
+  onSwitchChat,
+  onDeleteChat,
+}) {
   const currentChat = state.chats.find((chat) => chat.id === state.currentId);
-  const nav = [
-    ["chat", "Ассистент"],
-    ["overview", "Обзор"],
-    ["dashboard", "Мой дашборд"],
-    ["reports", "Отчёты"],
-  ];
 
   return (
     <>
@@ -31,53 +50,63 @@ export function Sidebar({ state, page, menuOpen, onPage, onNewChat, onSwitchChat
           </span>
           ЕВРАЗ
         </div>
-        <button className="new-chat" onClick={onNewChat}>
-          ＋ Новый диалог
-        </button>
-        <nav aria-label="Основная навигация">
-          {nav.map(([target, title]) => (
-            <button
-              key={target}
-              className={page === target ? "active" : ""}
-              aria-current={page === target ? "page" : undefined}
-              onClick={() => onPage(target)}
-            >
-              {title}
-            </button>
-          ))}
-        </nav>
-        <div className="history-label">История диалогов</div>
-        <div className="history-list">
-          {state.chats.map((chat, index) => (
-            <div
-              className={`history-item ${chat.id === currentChat?.id ? "selected" : ""}`}
-              key={chat.id}
-            >
+        <Button
+          className="sidebar__new"
+          variant="primary"
+          icon={<PlusIcon size={16} />}
+          onClick={onNewChat}
+        >
+          Новый диалог
+        </Button>
+        <div className="sidebar__section">
+          <div className="sidebar__label">Разделы</div>
+          <nav className="sidebar__nav" aria-label="Основная навигация">
+            {nav.map(([target, title, Icon]) => (
               <button
-                className="chat-name"
-                title={chat.title}
-                onClick={() => onSwitchChat(chat.id)}
+                key={target}
+                className="sidebar__nav-item"
+                aria-current={page === target ? "page" : undefined}
+                onClick={() => onPage(target)}
               >
-                {chat.title}
+                <span className="sidebar__nav-icon">
+                  <Icon size={17} />
+                </span>
+                {title}
               </button>
-              <button
-                title="Переименовать"
-                aria-label={`Переименовать диалог ${chat.title}`}
-                onClick={() => onRenameChat(index)}
-              >
-                ✎
-              </button>
-              <button
-                title="Удалить"
-                aria-label={`Удалить диалог ${chat.title}`}
-                onClick={() => onDeleteChat(chat.id)}
-              >
-                ×
-              </button>
-            </div>
-          ))}
+            ))}
+          </nav>
         </div>
-        <div className="profile">HR-партнёр · Рабочая область</div>
+        <div className="sidebar__section">
+          <div className="sidebar__label">История диалогов</div>
+          <div className="history-list">
+            {state.chats.map((chat) => (
+              <div
+                className={`history-item ${chat.id === currentChat?.id ? "selected" : ""}`}
+                key={chat.id}
+              >
+                <button
+                  className="history-item__title"
+                  title={chat.title}
+                  onClick={() => onSwitchChat(chat.id)}
+                >
+                  {chat.title}
+                </button>
+                <div className="history-item__actions">
+                  <Tooltip label="Удалить диалог">
+                    <IconButton
+                      label="Удалить диалог"
+                      size="sm"
+                      onClick={() => onDeleteChat(chat.id)}
+                    >
+                      <TrashIcon size={14} />
+                    </IconButton>
+                  </Tooltip>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="sidebar__footer">HR-партнёр · Рабочая область</div>
       </aside>
     </>
   );

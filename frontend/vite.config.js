@@ -13,6 +13,7 @@ module.exports = {
       "/health": "http://127.0.0.1:8000",
       "/meta": "http://127.0.0.1:8000",
       "/overview": "http://127.0.0.1:8000",
+      "/prod": "http://127.0.0.1:8000",
       "/refresh": "http://127.0.0.1:8000",
     },
   },

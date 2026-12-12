@@ -20,16 +20,18 @@ info:
     - Действующие маршруты заданы без префикса; новая версия API живёт под
       префиксом `/prod` (тег `prod`).
     - Аутентификации и CORS нет: сервис рассчитан на локальный запуск.
-    - Сервер stateless: контекст диалога не хранится, история приходит в теле
-      запроса и считается недоверенными данными. SQL из истории повторно не
-      исполняется.
+    - Основной API stateless: контекст диалога не хранится, история приходит в
+      теле запроса и считается недоверенными данными. SQL из истории повторно
+      не исполняется. Диалоги хранит только версия `/prod` — в SQLite, файл
+      переживает перезапуск приложения.
     - Данные синтетические. Официальный период — 2022-01-01 … 2026-11-30,
       последний закрытый месяц — ноябрь 2026. Текучесть — прокси
       «добровольные увольнения / среднемесячная численность × 100».
     - Лимиты: `/ask` — тело ≤ 1 000 000 байт, ≤ 60 запросов в минуту на
       клиента; `/voice/transcribe` — тело ≤ 5 000 000 байт, та же частота;
-      SQL — ≤ 12 000 байт, таймаут 5 с, ≤ 1000 строк; в данных подавляются
-      группы меньше 5 сотрудников.
+      сообщение в `/prod` — ≤ 10 вложений, каждое ≤ 5 000 000 байт и суммарно
+      ≤ 20 000 000 байт; SQL — ≤ 12 000 байт, таймаут 5 с, ≤ 1000 строк; в
+      данных подавляются группы меньше 5 сотрудников.
     - Персональные данные (ФИО, табельный номер, e-mail, индивидуальный оклад)
       и изменяющие запросы недоступны.
 
@@ -51,7 +53,8 @@ tags:
   - name: prod
     description: |
       Новая версия API под префиксом `/prod`: диалоги и их сообщения.
-      Существующие маршруты без префикса не меняются.
+      Существующие маршруты без префикса не меняются. Диалоги хранятся
+      в SQLite и сохраняются между запусками приложения.
 
 paths:
   /health:
@@ -725,8 +728,46 @@ paths:
                   title: Численность по предприятиям
                   created_at: '2026-12-12T18:40:11+05:00'
                   updated_at: '2026-12-12T19:02:47+05:00'
+    post:
+      operationId: createDialog
+      tags: [prod]
+      summary: Создать диалог
+      description: |
+        Создаёт пустой диалог с серверным UUID версии 4 и текущими
+        `created_at`/`updated_at`. Сообщения добавляет
+        `POST /prod/dialog/{dialog_id}/messages`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DialogCreate'
+            example:
+              title: Численность по предприятиям
+      responses:
+        '201':
+          description: Диалог создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dialog'
+        '422':
+          description: Пустой или слишком длинный `title`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
 
   /prod/dialog/{dialog_id}:
+    parameters:
+      - name: dialog_id
+        in: path
+        required: true
+        description: Идентификатор диалога — UUID версии 4.
+        schema:
+          type: string
+          format: uuid
+          pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
     get:
       operationId: getDialog
       tags: [prod]
@@ -734,16 +775,9 @@ paths:
       description: |
         Диалог отдаётся массивом сообщений, отсортированных по `sort` по
         возрастанию. `type` различает вопрос пользователя и ответ агента,
-        `attachments` — вложения сообщения (может быть пустым).
-      parameters:
-        - name: dialog_id
-          in: path
-          required: true
-          description: Идентификатор диалога — UUID версии 4.
-          schema:
-            type: string
-            format: uuid
-            pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+        `attachments` — вложения сообщения (может быть пустым), `status` —
+        `pending`, пока вопрос ждёт обработки, и `processed`, когда ответ уже
+        дописан.
       responses:
         '200':
           description: Сообщения диалога.
@@ -758,6 +792,7 @@ paths:
                   type: user
                   message: Численность по предприятиям за 2025 год
                   attachments: []
+                  status: processed
                 - sort: 2
                   type: agent
                   message: Получено строк 6.
@@ -765,6 +800,7 @@ paths:
                     - id: att-1
                       name: headcount-2025.csv
                       mime: text/csv
+                  status: processed
         '404':
           description: Диалог не найден.
           content:
@@ -775,6 +811,114 @@ paths:
                 detail: Диалог не найден
         '422':
           description: '`dialog_id` не UUID версии 4.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+    delete:
+      operationId: deleteDialog
+      tags: [prod]
+      summary: Удалить диалог
+      description: |
+        Удаляет диалог вместе с его сообщениями. Отчёты и закреплённые
+        показатели клиента не затрагиваются.
+      responses:
+        '204':
+          description: Диалог удалён.
+        '404':
+          description: Диалог не найден.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: Диалог не найден
+        '422':
+          description: '`dialog_id` не UUID версии 4.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+  /prod/dialog/{dialog_id}/messages:
+    post:
+      operationId: addDialogMessage
+      tags: [prod]
+      summary: Отправить новое сообщение
+      description: |
+        Дописывает сообщение в конец диалога с `sort` на единицу больше
+        последнего и обновляет `updated_at` диалога. Тело запроса —
+        `multipart/form-data`, поэтому в одном запросе уходят и текст, и
+        файлы: сервер сохраняет вложения и отдаёт их вместе с сообщением в
+        `GET /prod/dialog/{dialog_id}`.
+
+        Текстовое сообщение пользователя (`type: user` и непустой `message`)
+        сохраняется со `status: pending` и ставится в очередь GigaChat; запрос
+        отвечает `201` сразу, не дожидаясь обработки. После обработки сервер
+        переводит вопрос в `processed` и дописывает в конец диалога сообщение
+        агента с ответом — тоже `processed`. Клиент узнаёт результат, повторяя
+        `GET /prod/dialog/{dialog_id}`.
+
+        Сообщение с `type: agent` и сообщение без текста (только вложения)
+        сохраняются сразу со `status: processed` и не обрабатываются. Ошибки
+        запроса и отклонённые вложения не сохраняются. Если GigaChat недоступен,
+        используется резервный режим, а при непредвиденной ошибке в диалог
+        дописывается сообщение агента с извинением; статус вопроса в обоих
+        случаях — `processed`.
+      parameters:
+        - name: dialog_id
+          in: path
+          required: true
+          description: Идентификатор диалога — UUID версии 4.
+          schema:
+            type: string
+            format: uuid
+            pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/DialogMessageCreate'
+      responses:
+        '201':
+          description: |
+            Сообщение сохранено вместе с вложениями; текстовый вопрос
+            пользователя поставлен в очередь обработки (`status: pending`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DialogMessage'
+              example:
+                sort: 3
+                type: user
+                message: Численность по предприятиям за 2025 год, сверь с файлом
+                attachments:
+                  - id: 1c0a7f4e-5b2d-4a90-9f13-6d2b8e7c1a55
+                    name: headcount-2025.xlsx
+                    mime: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+                status: pending
+        '404':
+          description: Диалог не найден.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: Диалог не найден
+        '413':
+          description: Вложений больше 10, файл больше 5 000 000 байт или сумма вложений больше 20 000 000 байт.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                file:
+                  value: {detail: Вложение больше 5 МБ}
+                total:
+                  value: {detail: Суммарный размер вложений больше 20 МБ}
+        '422':
+          description: '`dialog_id` не UUID версии 4, `type` вне `user`/`agent`, `message` длиннее 20 000 символов или пусты одновременно `message` и `attachments`.'
           content:
             application/json:
               schema:
@@ -1396,7 +1540,7 @@ components:
     DialogMessage:
       type: object
       additionalProperties: false
-      required: [sort, type, message, attachments]
+      required: [sort, type, message, attachments, status]
       properties:
         sort:
           type: integer
@@ -1412,6 +1556,51 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Attachment'
+        status:
+          type: string
+          enum: [pending, processed]
+          description: |
+            `pending` — вопрос сохранён и ждёт обработки агентом; `processed` —
+            ответ агента уже дописан или обработка не требовалась.
+
+    DialogCreate:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          default: Новый диалог
+          description: Название диалога.
+
+    DialogMessageCreate:
+      type: object
+      additionalProperties: false
+      description: |
+        Поля `multipart/form-data` отправки сообщения. Нужен хотя бы текст или
+        одно вложение: сообщение из одних вложений допустимо.
+      properties:
+        type:
+          type: string
+          enum: [user, agent]
+          default: user
+          description: '`user` — вопрос пользователя, `agent` — ответ агента.'
+        message:
+          type: string
+          maxLength: 20000
+          default: ''
+          description: Текст сообщения; пусто допустимо только при вложениях.
+        attachments:
+          type: array
+          maxItems: 10
+          items:
+            type: string
+            format: binary
+          description: |
+            Файлы сообщения, каждый ≤ 5 000 000 байт и суммарно
+            ≤ 20 000 000 байт. Сервер сохраняет их и отдаёт в
+            `GET /prod/dialog/{dialog_id}`.
 
     Attachment:
       type: object
@@ -1427,4 +1616,7 @@ components:
           description: MIME-тип вложения.
         url:
           type: string
-          description: Ссылка на скачивание, если вложение хранится на сервере.
+          description: |
+            Ссылка на скачивание файла. В `/prod` пока не заполняется: файл
+            хранится на сервере вместе с сообщением, отдельного маршрута
+            скачивания нет.

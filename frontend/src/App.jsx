@@ -1,12 +1,37 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { api, getRequestError } from "./lib/api.js";
+import {
+  appendMessage,
+  createDialog,
+  deleteDialog,
+  dialogMessages,
+  groupMessages,
+  listDialogs,
+  responseText,
+} from "./lib/dialogs.js";
 import { createInitialState, saveState, uid } from "./lib/state.js";
 import { autoMode } from "./Results.jsx";
+import {
+  Badge,
+  ConfirmDialog,
+  IconButton,
+  MenuIcon,
+  toast,
+} from "./ui/index.js";
 import { Sidebar } from "./components/Sidebar.jsx";
 import { ChatView } from "./components/ChatView.jsx";
 import { Overview } from "./components/Overview.jsx";
 import { ReportsView } from "./components/ReportsView.jsx";
 import { Dashboard } from "./components/Dashboard.jsx";
+
+const draftChat = () => ({
+  id: `draft-${uid()}`,
+  title: "Новый диалог",
+  messages: [],
+  loaded: true,
+  loading: false,
+  draft: true,
+});
 
 export default function App() {
   const [state, setState] = useState(createInitialState);
@@ -18,7 +43,9 @@ export default function App() {
   });
   const [busy, setBusy] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [refreshStatus, setRefreshStatus] = useState("");
+  const [dialogsLoading, setDialogsLoading] = useState(true);
+  const [dialogsError, setDialogsError] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState(null);
   const currentChat = state.chats.find(
     (chat) => chat.id === state.currentId,
   );
@@ -26,6 +53,88 @@ export default function App() {
   useEffect(() => {
     saveState(state);
   }, [state]);
+
+  const loadMessages = async (chatId) => {
+    setState((previous) => ({
+      ...previous,
+      chats: previous.chats.map((chat) =>
+        chat.id === chatId ? { ...chat, loading: true, loadError: "" } : chat,
+      ),
+    }));
+    try {
+      const messages = await dialogMessages(chatId);
+      setState((previous) => ({
+        ...previous,
+        chats: previous.chats.map((chat) =>
+          chat.id === chatId
+            ? {
+                ...chat,
+                messages: groupMessages(chatId, messages),
+                loaded: true,
+                loading: false,
+                loadError: "",
+              }
+            : chat,
+        ),
+      }));
+    } catch {
+      setState((previous) => ({
+        ...previous,
+        chats: previous.chats.map((chat) =>
+          chat.id === chatId
+            ? {
+                ...chat,
+                loading: false,
+                loadError: "Не удалось загрузить сообщения диалога.",
+              }
+            : chat,
+        ),
+      }));
+    }
+  };
+
+  useEffect(() => {
+    let active = true;
+    const startDraft = () => {
+      const draft = draftChat();
+      setState((previous) =>
+        previous.chats.length
+          ? previous
+          : { ...previous, chats: [draft], currentId: draft.id },
+      );
+    };
+    listDialogs()
+      .then((dialogs) => {
+        if (!active) return;
+        if (!dialogs.length) {
+          startDraft();
+          return;
+        }
+        const chats = dialogs.map((dialog) => ({
+          ...dialog,
+          messages: [],
+          loaded: false,
+          loading: false,
+          draft: false,
+        }));
+        const currentId =
+          chats.find((chat) => chat.id === state.lastDialogId)?.id ??
+          chats[0].id;
+        setState((previous) => ({ ...previous, chats, currentId }));
+        loadMessages(currentId);
+      })
+      .catch(() => {
+        if (!active) return;
+        setDialogsError("Не удалось загрузить диалоги. Проверьте соединение.");
+        startDraft();
+      })
+      .finally(() => {
+        if (active) setDialogsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!menuOpen) return undefined;
@@ -42,62 +151,85 @@ export default function App() {
   };
 
   const newChat = () => {
-    if (!currentChat?.messages.length) {
+    if (
+      !currentChat ||
+      (currentChat.loaded && !currentChat.messages.length)
+    ) {
       changePage("chat");
       return;
     }
-    const chat = { id: uid(), title: "Новый диалог", messages: [] };
+    const draft = draftChat();
     setState((previous) => ({
       ...previous,
-      chats: [chat, ...previous.chats],
-      currentId: chat.id,
+      chats: [draft, ...previous.chats],
+      currentId: draft.id,
     }));
     changePage("chat");
   };
 
   const switchChat = (id) => {
+    const chat = state.chats.find((item) => item.id === id);
     setState((previous) => ({ ...previous, currentId: id }));
+    if (chat && !chat.loaded && !chat.loading) loadMessages(id);
     changePage("chat");
   };
 
-  const renameChat = (index) => {
-    const chat = state.chats[index];
+  const requestDeleteChat = (id) => {
+    const chat = state.chats.find((item) => item.id === id);
     if (!chat) return;
-    const title = window.prompt("Название диалога", chat.title);
-    if (title?.trim()) {
-      setState((previous) => ({
-        ...previous,
-        chats: previous.chats.map((item) =>
-          item.id === chat.id
-            ? { ...item, title: title.trim().slice(0, 100) }
-            : item,
-        ),
-      }));
+    if (chat.draft) {
+      deleteChat(id);
+      return;
     }
+    setDeleteTarget(chat);
   };
 
-  const deleteChat = (id) => {
-    if (!window.confirm("Удалить диалог? Отчёты останутся.")) return;
+  const deleteChat = async (id) => {
+    const chat = state.chats.find((item) => item.id === id);
+    if (!chat) return;
+    if (!chat.draft) {
+      try {
+        await deleteDialog(id);
+      } catch (error) {
+        if (error.status !== 404) {
+          toast.error({
+            title: "Не удалось удалить диалог",
+            description: "Проверьте соединение и повторите.",
+          });
+          return;
+        }
+      }
+    }
     setState((previous) => {
-      const chats = previous.chats.filter((chat) => chat.id !== id);
-      const nextChats = chats.length
-        ? chats
-        : [{ id: uid(), title: "Новый диалог", messages: [] }];
+      const chats = previous.chats.filter((item) => item.id !== id);
+      const remaining = chats.length ? chats : [draftChat()];
       return {
         ...previous,
-        chats: nextChats,
+        chats: remaining,
         currentId:
-          previous.currentId === id ? nextChats[0].id : previous.currentId,
+          previous.currentId === id ? remaining[0].id : previous.currentId,
       };
     });
   };
 
+  const updateMessage = (messageId, changes) => {
+    setState((previous) => ({
+      ...previous,
+      chats: previous.chats.map((chat) => ({
+        ...chat,
+        messages: chat.messages.map((message) =>
+          message.id === messageId ? { ...message, ...changes } : message,
+        ),
+      })),
+    }));
+  };
+
   const submitQuestion = async (question) => {
-    if (busy || !question.trim() || !currentChat) return;
+    const chat = currentChat;
+    if (busy || !question.trim() || !chat || chat.loading) return;
     const text = question.trim();
-    const chatId = currentChat.id;
     const messageId = uid();
-    const history = currentChat.messages
+    const history = chat.messages
       .filter((message) => message.r || message.answer)
       .slice(-20)
       .map((message) =>
@@ -116,19 +248,60 @@ export default function App() {
     setBusy(true);
     setState((previous) => ({
       ...previous,
-      chats: previous.chats.map((chat) =>
-        chat.id === chatId
+      chats: previous.chats.map((item) =>
+        item.id === chat.id
           ? {
-              ...chat,
-              title: chat.messages.length ? chat.title : text.slice(0, 55),
+              ...item,
+              title: item.messages.length
+                ? item.title
+                : text.slice(0, 55),
               messages: [
-                ...chat.messages,
+                ...item.messages,
                 { id: messageId, q: text, pending: true },
               ],
             }
-          : chat,
+          : item,
       ),
     }));
+
+    let dialogId = chat.draft ? null : chat.id;
+    let serverHandlesReply = false;
+    try {
+      if (chat.draft) {
+        const created = await createDialog(text.slice(0, 55));
+        dialogId = created.id;
+        setDialogsError("");
+        setState((previous) => ({
+          ...previous,
+          currentId:
+            previous.currentId === chat.id ? created.id : previous.currentId,
+          chats: previous.chats.map((item) =>
+            item.id === chat.id
+              ? {
+                  ...item,
+                  id: created.id,
+                  title: created.title,
+                  created_at: created.created_at,
+                  updated_at: created.updated_at,
+                  draft: false,
+                }
+              : item,
+          ),
+        }));
+      }
+      const saved = await appendMessage(dialogId, "user", text);
+      // Новый /prod сам дописывает ответ агента в фоне; второй запрос дал бы дубль.
+      serverHandlesReply = saved?.status === "pending";
+    } catch {
+      updateMessage(messageId, {
+        pending: false,
+        error: dialogId
+          ? "Не удалось сохранить вопрос в истории диалога."
+          : "Не удалось создать диалог. Проверьте соединение.",
+      });
+      setBusy(false);
+      return;
+    }
 
     try {
       const response = await api("/ask", {
@@ -136,23 +309,10 @@ export default function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ question: text, history }),
       });
+      let savedText;
       if (response.answer || response.clarification) {
-        const answer = response.answer || response.clarification;
-        setState((previous) => ({
-          ...previous,
-          chats: previous.chats.map((chat) =>
-            chat.id === chatId
-              ? {
-                  ...chat,
-                  messages: chat.messages.map((message) =>
-                    message.id === messageId
-                      ? { ...message, answer, pending: false }
-                      : message,
-                  ),
-                }
-              : chat,
-          ),
-        }));
+        savedText = response.answer || response.clarification;
+        updateMessage(messageId, { answer: savedText, pending: false });
       } else {
         const report = {
           ...response,
@@ -166,43 +326,34 @@ export default function App() {
           question: text,
           created: new Date().toISOString(),
         };
+        savedText = responseText(report);
         setState((previous) => ({
           ...previous,
           reports: [...previous.reports, report],
-          chats: previous.chats.map((chat) =>
-            chat.id === chatId
-              ? {
-                  ...chat,
-                  messages: chat.messages.map((message) =>
-                    message.id === messageId
-                      ? { ...message, r: report, pending: false }
-                      : message,
-                  ),
-                }
-              : chat,
-          ),
+          chats: previous.chats.map((item) => ({
+            ...item,
+            messages: item.messages.map((message) =>
+              message.id === messageId
+                ? { ...message, r: report, pending: false }
+                : message,
+            ),
+          })),
         }));
       }
+      if (!serverHandlesReply) {
+        try {
+          await appendMessage(dialogId, "agent", savedText);
+        } catch {
+          updateMessage(messageId, {
+            historyError: "Ответ не сохранён в истории диалога.",
+          });
+        }
+      }
     } catch (error) {
-      setState((previous) => ({
-        ...previous,
-        chats: previous.chats.map((chat) =>
-          chat.id === chatId
-            ? {
-                ...chat,
-                messages: chat.messages.map((message) =>
-                  message.id === messageId
-                    ? {
-                        ...message,
-                        pending: false,
-                        error: getRequestError(error),
-                      }
-                    : message,
-                ),
-              }
-            : chat,
-        ),
-      }));
+      updateMessage(messageId, {
+        pending: false,
+        error: getRequestError(error),
+      });
     } finally {
       setBusy(false);
     }
@@ -268,7 +419,10 @@ export default function App() {
       return true;
     } catch {
       if (!quiet) {
-        window.alert("Не удалось обновить показатель. Предыдущий результат сохранён.");
+        toast.error({
+          title: "Не удалось обновить показатель",
+          description: "Предыдущий результат сохранён.",
+        });
       }
       return false;
     }
@@ -280,9 +434,12 @@ export default function App() {
     for (const report of snapshot) {
       results.push(await refreshReport(report, true));
     }
-    setRefreshStatus(
-      `Обновлено: ${results.filter(Boolean).length} из ${results.length}`,
-    );
+    const updated = results.filter(Boolean).length;
+    toast.create({
+      title: "Показатели обновлены",
+      description: `Обновлено ${updated} из ${results.length}.`,
+      type: updated === results.length ? "success" : "warning",
+    });
   };
 
   const cardProps = (report, dashboard = false) => ({
@@ -309,28 +466,35 @@ export default function App() {
         onPage={changePage}
         onNewChat={newChat}
         onSwitchChat={switchChat}
-        onRenameChat={renameChat}
-        onDeleteChat={deleteChat}
+        onDeleteChat={requestDeleteChat}
       />
       <main className="main">
         <header className="topbar">
-          <button
+          <IconButton
             className="menu-button"
-            aria-label={menuOpen ? "Закрыть меню" : "Открыть меню"}
+            label={menuOpen ? "Закрыть меню" : "Открыть меню"}
+            variant="ghost"
             aria-expanded={menuOpen}
             aria-controls="primary-sidebar"
             onClick={() => setMenuOpen((open) => !open)}
           >
-            ☰
-          </button>
-          <span>HR Analytics</span>
-          <small className="muted">· Синтетические данные</small>
+            <MenuIcon size={20} />
+          </IconButton>
+          <span className="topbar__title">HR Analytics</span>
+          <Badge tone="neutral">Синтетические данные</Badge>
         </header>
         <div className={`content content-${page}`}>
           {page === "chat" && (
             <ChatView
               chat={currentChat}
-              busy={busy}
+              busy={
+                busy ||
+                dialogsLoading ||
+                currentChat?.loading ||
+                Boolean(currentChat?.loadError)
+              }
+              loading={dialogsLoading}
+              error={dialogsError}
               onSubmit={submitQuestion}
               onCardProps={(report) => cardProps(report)}
             />
@@ -347,8 +511,8 @@ export default function App() {
           {page === "dashboard" && (
             <Dashboard
               pins={state.pins}
-              status={refreshStatus}
               onRefreshAll={refreshAll}
+              onOpenChat={() => changePage("chat")}
               onCardProps={(report) => cardProps(report, true)}
             />
           )}
@@ -360,6 +524,24 @@ export default function App() {
           )}
         </div>
       </main>
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+        title="Удалить диалог?"
+        description={
+          deleteTarget
+            ? `Диалог «${deleteTarget.title}» и его сообщения будут удалены. Отчёты останутся.`
+            : ""
+        }
+        confirmLabel="Удалить"
+        onConfirm={() => {
+          const target = deleteTarget;
+          setDeleteTarget(null);
+          if (target) deleteChat(target.id);
+        }}
+      />
     </div>
   );
 }

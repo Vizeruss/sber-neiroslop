@@ -1,0 +1,227 @@
+"""SQLite-адаптер репозитория диалогов.
+
+Адаптер не знает о настройках: путь к файлу передаётся снаружи, поэтому его
+можно направить на любой файл (тесты — во временный каталог). Соединение
+открывается на запрос, схема создаётся при первом обращении.
+"""
+
+import sqlite3
+import uuid
+from contextlib import contextmanager
+from datetime import datetime, timezone
+
+from app.db.dialogs import (
+    Attachment,
+    Dialog,
+    DialogMessage,
+    DialogsRepository,
+)
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS dialogs (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+    dialog_id TEXT NOT NULL REFERENCES dialogs (id) ON DELETE CASCADE,
+    sort INTEGER NOT NULL,
+    type TEXT NOT NULL CHECK (type IN ('user', 'agent')),
+    message TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'processed'
+        CHECK (status IN ('pending', 'processed')),
+    PRIMARY KEY (dialog_id, sort)
+);
+
+CREATE TABLE IF NOT EXISTS attachments (
+    id TEXT PRIMARY KEY,
+    dialog_id TEXT NOT NULL REFERENCES dialogs (id) ON DELETE CASCADE,
+    sort INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    mime TEXT NOT NULL,
+    data BLOB NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS attachments_message
+    ON attachments (dialog_id, sort);
+"""
+
+
+def _now():
+    """Время в UTC — строки сортируются так же, как моменты времени."""
+    return datetime.now(timezone.utc).isoformat(timespec='seconds')
+
+
+class SqliteDialogsRepository(DialogsRepository):
+    """Хранит диалоги в SQLite-файле."""
+
+    def __init__(self, path):
+        self.path = path
+
+    @contextmanager
+    def _connect(self):
+        connection = sqlite3.connect(self.path)
+        connection.row_factory = sqlite3.Row
+        try:
+            connection.execute('PRAGMA foreign_keys = ON')
+            connection.executescript(SCHEMA)
+            # Старые файлы dialogs.db не знают о статусе: колонка добавляется
+            # на месте, история диалогов при этом сохраняется.
+            columns = {
+                row['name']
+                for row in connection.execute('PRAGMA table_info(messages)')
+            }
+            if 'status' not in columns:
+                connection.execute(
+                    "ALTER TABLE messages ADD COLUMN status TEXT NOT NULL "
+                    "DEFAULT 'processed' "
+                    "CHECK (status IN ('pending', 'processed'))"
+                )
+            yield connection
+            connection.commit()
+        finally:
+            connection.close()
+
+    @staticmethod
+    def _exists(db, dialog_id):
+        return db.execute(
+            'SELECT 1 FROM dialogs WHERE id = ?', (dialog_id,)
+        ).fetchone() is not None
+
+    def list(self):
+        with self._connect() as db:
+            rows = db.execute(
+                'SELECT id, title, created_at, updated_at FROM dialogs '
+                'ORDER BY updated_at DESC, rowid DESC'
+            ).fetchall()
+        return [Dialog(**dict(row)) for row in rows]
+
+    def create(self, title):
+        stamp = _now()
+        dialog = Dialog(
+            id=str(uuid.uuid4()),
+            title=title,
+            created_at=stamp,
+            updated_at=stamp,
+        )
+        with self._connect() as db:
+            db.execute(
+                'INSERT INTO dialogs (id, title, created_at, updated_at) '
+                'VALUES (?, ?, ?, ?)',
+                (dialog.id, dialog.title, dialog.created_at, dialog.updated_at),
+            )
+        return dialog
+
+    def messages(self, dialog_id):
+        with self._connect() as db:
+            if not self._exists(db, dialog_id):
+                return None
+            rows = db.execute(
+                'SELECT sort, type, message, status FROM messages '
+                'WHERE dialog_id = ? ORDER BY sort',
+                (dialog_id,),
+            ).fetchall()
+            stored = db.execute(
+                'SELECT id, sort, name, mime FROM attachments '
+                'WHERE dialog_id = ? ORDER BY sort, rowid',
+                (dialog_id,),
+            ).fetchall()
+        by_sort = {}
+        for row in stored:
+            by_sort.setdefault(row['sort'], []).append(
+                Attachment(id=row['id'], name=row['name'], mime=row['mime'])
+            )
+        return [
+            DialogMessage(
+                sort=row['sort'],
+                type=row['type'],
+                message=row['message'],
+                attachments=tuple(by_sort.get(row['sort'], ())),
+                status=row['status'],
+            )
+            for row in rows
+        ]
+
+    def append(self, dialog_id, kind, message, attachments=(), status='processed'):
+        with self._connect() as db:
+            if not self._exists(db, dialog_id):
+                return None
+            sort = db.execute(
+                'SELECT COALESCE(MAX(sort), 0) + 1 FROM messages '
+                'WHERE dialog_id = ?',
+                (dialog_id,),
+            ).fetchone()[0]
+            db.execute(
+                'INSERT INTO messages (dialog_id, sort, type, message, status) '
+                'VALUES (?, ?, ?, ?, ?)',
+                (dialog_id, sort, kind, message, status),
+            )
+            saved = []
+            for attachment in attachments:
+                attachment_id = str(uuid.uuid4())
+                db.execute(
+                    'INSERT INTO attachments '
+                    '(id, dialog_id, sort, name, mime, data) '
+                    'VALUES (?, ?, ?, ?, ?, ?)',
+                    (
+                        attachment_id,
+                        dialog_id,
+                        sort,
+                        attachment.name,
+                        attachment.mime,
+                        attachment.data,
+                    ),
+                )
+                saved.append(
+                    Attachment(
+                        id=attachment_id,
+                        name=attachment.name,
+                        mime=attachment.mime,
+                    )
+                )
+            db.execute(
+                'UPDATE dialogs SET updated_at = ? WHERE id = ?',
+                (_now(), dialog_id),
+            )
+        return DialogMessage(
+            sort=sort,
+            type=kind,
+            message=message,
+            attachments=tuple(saved),
+            status=status,
+        )
+
+    def complete(self, dialog_id, sort, message):
+        with self._connect() as db:
+            updated = db.execute(
+                "UPDATE messages SET status = 'processed' "
+                "WHERE dialog_id = ? AND sort = ? AND type = 'user' "
+                "AND status = 'pending'",
+                (dialog_id, sort),
+            ).rowcount
+            if not updated:
+                return False
+            next_sort = db.execute(
+                'SELECT COALESCE(MAX(sort), 0) + 1 FROM messages '
+                'WHERE dialog_id = ?',
+                (dialog_id,),
+            ).fetchone()[0]
+            db.execute(
+                "INSERT INTO messages (dialog_id, sort, type, message, status) "
+                "VALUES (?, ?, 'agent', ?, 'processed')",
+                (dialog_id, next_sort, message),
+            )
+            db.execute(
+                'UPDATE dialogs SET updated_at = ? WHERE id = ?',
+                (_now(), dialog_id),
+            )
+        return True
+
+    def delete(self, dialog_id):
+        with self._connect() as db:
+            deleted = db.execute(
+                'DELETE FROM dialogs WHERE id = ?', (dialog_id,)
+            ).rowcount
+        return bool(deleted)

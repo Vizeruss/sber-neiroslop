@@ -13,6 +13,7 @@ from app.routers import (
     health,
     meta,
     overview,
+    prod,
     refresh,
     static,
 )
@@ -46,6 +47,7 @@ def create_app() -> FastAPI:
     application.include_router(overview.router)
     application.include_router(refresh.router)
     application.include_router(candidates.router)
+    application.include_router(prod.router)
     return application
 
 
