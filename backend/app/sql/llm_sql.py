@@ -10,6 +10,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from app.core.catalog import unavailable_metric_message
 from app.core.diagnostics import LLMFailure, call_llm, log_event
+from app.reference import DEPARTMENTS, SITES, as_bullets
 from app.settings import DB_PATH, ENV_FILE, REPORT_END, REPORT_START
 from app.sql.policy import (
     FUNCTIONS,
@@ -64,16 +65,10 @@ Event types:
 Transfer attributes describe destination.
 
 Available sites:
-- НТМК
-- ЗСМК
-- Качканарский ГОК
+__SITES__
 
 Available departments:
-- Производство
-- Ремонт
-- Логистика
-- Администрация
-- IT
+__DEPARTMENTS__
 
 The available views do not contain age, date_of_birth, or birth_date.
 Never estimate age from another field or substitute headcount for age.
@@ -145,6 +140,8 @@ SCHEMA = (
     SCHEMA
     .replace('__REPORT_START__', REPORT_START.isoformat())
     .replace('__REPORT_END__', REPORT_END.isoformat())
+    .replace('__SITES__', as_bullets(SITES))
+    .replace('__DEPARTMENTS__', as_bullets(DEPARTMENTS))
 )
 
 CONTEXT_RULES = """

@@ -1,12 +1,11 @@
 import re
 
 from app.core.catalog import explicit_metrics, requires_text_to_sql, unavailable_metric_message
+from app.reference import DEPARTMENTS, SITES
 from app.settings import REPORT_END, REPORT_START
 from app.sql.llm_sql import execute
 
 
-SITES = ('НТМК', 'ЗСМК', 'Качканарский ГОК')
-DEPARTMENTS = ('Производство', 'Ремонт', 'Логистика', 'Администрация', 'IT')
 METRIC_EVENTS = {
     'hires': 'hire',
     'dismissals': 'dismissal',
