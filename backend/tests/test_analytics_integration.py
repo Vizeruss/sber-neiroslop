@@ -19,7 +19,7 @@ from core.service import ask
 from fallback import fallback
 
 
-DB = Path(__file__).resolve().parents[1] / 'hr.db'
+DB = Path(__file__).resolve().parents[1] / 'data' / 'hr.db'
 
 SHARE_SQL = """WITH active AS (
     SELECT site, department, COUNT(*) AS n

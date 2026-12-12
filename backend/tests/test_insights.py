@@ -7,7 +7,7 @@ from pathlib import Path
 class InsightsTests(unittest.TestCase):
     def spec(self,m='net_hiring',group=('site',),**kw): return QuerySpec((m,),Period.year(2025),group_by=group,**kw)
     def test_real_max(self):
-        s=self.spec(); q,p=compile_sql(s); c,r=execute_readonly(Path(__file__).resolve().parents[1]/'hr.db',q,p); f=analyze(s,c,r)
+        s=self.spec(); q,p=compile_sql(s); c,r=execute_readonly(Path(__file__).resolve().parents[1]/'data'/'hr.db',q,p); f=analyze(s,c,r)
         self.assertEqual(f[0]['groups'],['НТМК']); self.assertEqual(f[0]['value'],228); self.assertEqual(f[2]['value'],667)
     def test_ties(self): self.assertEqual(analyze(self.spec(),['site','net_hiring'],[('A',2),('B',2)])[0]['groups'],['A','B'])
     def test_rate_no_sum(self): self.assertFalse(any(f['kind']=='sum' for f in analyze(self.spec('turnover'),['site','turnover'],[('A',2),('B',3)])))

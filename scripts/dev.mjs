@@ -1,19 +1,19 @@
-const { spawn, spawnSync } = require("node:child_process");
-const fs = require("node:fs");
-const path = require("node:path");
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const root = path.resolve(__dirname, "..");
-const windows = process.platform === "win32";
-const pythonInVenv = path.join(
-  root,
-  ".venv",
-  windows ? "Scripts" : "bin",
-  windows ? "python.exe" : "python"
-);
-const python = process.env.PYTHON || "python";
+import { pythonExecutable } from "./python-env.mjs";
 
-function run(command, args) {
-  const result = spawnSync(command, args, { cwd: root, stdio: "inherit" });
+const require = createRequire(import.meta.url);
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const backend = path.join(root, "backend");
+const frontend = path.join(root, "frontend");
+const python = pythonExecutable(root);
+
+function run(command, args, cwd) {
+  const result = spawnSync(command, args, { cwd, stdio: "inherit" });
   if (result.error) {
     console.error(`Could not run ${command}: ${result.error.message}`);
     process.exit(1);
@@ -23,22 +23,22 @@ function run(command, args) {
   }
 }
 
-if (!fs.existsSync(pythonInVenv)) {
-  run(python, ["-m", "venv", ".venv"]);
+if (!existsSync(python)) {
+  run(process.env.PYTHON || "python", ["-m", "venv", path.join(root, ".venv")], root);
 }
 
-run(pythonInVenv, ["-m", "pip", "install", "-r", "requirements.txt"]);
+run(python, ["-m", "pip", "install", "-r", path.join(backend, "requirements.txt")], root);
 
 let vite;
 try {
-  const viteEntry = require.resolve("vite", { paths: [root] });
+  const viteEntry = require.resolve("vite", { paths: [root, frontend] });
   vite = path.resolve(path.dirname(viteEntry), "..", "..", "bin", "vite.js");
 } catch (error) {
   if (error.code !== "MODULE_NOT_FOUND") throw error;
   console.error("Vite is missing. Run npm install and try again.");
   process.exit(1);
 }
-if (!fs.existsSync(vite)) {
+if (!existsSync(vite)) {
   console.error("Vite is missing. Run npm install and try again.");
   process.exit(1);
 }
@@ -47,15 +47,11 @@ console.log("React UI: http://127.0.0.1:5173");
 console.log("FastAPI:  http://127.0.0.1:8000");
 
 const children = [
-  spawn(
-  pythonInVenv,
-  ["-m", "uvicorn", "api:app", "--reload"],
-  { cwd: root, stdio: "inherit" }
-  ),
-  spawn(process.execPath, [vite, "--config", path.join(root, "vite.config.js")], {
-    cwd: root,
+  spawn(python, ["-m", "uvicorn", "api:app", "--reload"], {
+    cwd: backend,
     stdio: "inherit",
   }),
+  spawn(process.execPath, [vite], { cwd: frontend, stdio: "inherit" }),
 ];
 
 let stopping = false;

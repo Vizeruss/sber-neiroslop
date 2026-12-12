@@ -2,7 +2,7 @@ import sqlite3, random
 from datetime import date,timedelta
 from pathlib import Path
 random.seed(42)
-p=Path(__file__).with_name('hr.db'); p.unlink(missing_ok=True)
+p=Path(__file__).resolve().parent/'hr.db'; p.unlink(missing_ok=True)
 c=sqlite3.connect(p); c.executescript('''PRAGMA foreign_keys=ON;
 CREATE TABLE sites(id INTEGER PRIMARY KEY,name TEXT NOT NULL UNIQUE);
 CREATE TABLE departments(id INTEGER PRIMARY KEY,site_id INTEGER REFERENCES sites(id),name TEXT NOT NULL, UNIQUE(site_id,name));

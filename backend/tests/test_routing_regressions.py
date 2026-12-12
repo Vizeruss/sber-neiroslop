@@ -9,7 +9,7 @@ from intent import classify, validate_turnover
 from planner import plan, resolve
 from textsql import generate
 
-DB = Path(__file__).resolve().parents[1] / "hr.db"
+DB = Path(__file__).resolve().parents[1] / "data" / "hr.db"
 AGE_QUESTION = (
     "Покажи средний возраст сотрудников по предприятиям ЕВРАЗ "
     "на 30 ноября 2026 года"

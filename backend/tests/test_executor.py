@@ -2,7 +2,7 @@ import hashlib
 import unittest
 from pathlib import Path
 from core.executor import execute_readonly,QueryRejected
-DB=Path(__file__).resolve().parents[1]/'hr.db'
+DB=Path(__file__).resolve().parents[1]/'data'/'hr.db'
 class SecurityTests(unittest.TestCase):
     def test_aggregate(self):
         self.assertEqual(execute_readonly(DB,"SELECT COUNT(*) FROM hr_events WHERE event_type=:kind AND event_date >= '2025-01-01' AND event_date < '2026-01-01'",{'kind':'hire'})[1],[(837,)])

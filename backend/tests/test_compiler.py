@@ -6,7 +6,7 @@ from core.executor import execute_readonly
 class CompilerTests(unittest.TestCase):
  def run_query(self,metrics,filters=Filters(),group=(),year=2025,**kw):
   sql,p=compile_sql(QuerySpec(metrics,Period.year(year),filters,group,**kw))
-  return execute_readonly(Path(__file__).resolve().parents[1]/'hr.db',sql,p)[1]
+  return execute_readonly(Path(__file__).resolve().parents[1]/'data'/'hr.db',sql,p)[1]
  def test_headcount(self): self.assertEqual(self.run_query(('headcount',),Filters(sites=('НТМК',))),[('all',2500)])
  def test_movement(self): self.assertEqual(self.run_query(('hires','dismissals','transfers','net_hiring')),[('all',837,170,182,667)])
  def test_sites(self): self.assertEqual(len(self.run_query(('headcount',),Filters(sites=('НТМК','ЗСМК')),('site','department'))),10)

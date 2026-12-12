@@ -15,17 +15,17 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from metrics import turnover_sql, describe, METHOD, resolve_turnover, turnover_plan
+from settings import DB_PATH, ENV_FILE, WEB_DIST
 from textsql import generate, execute, UnsafeQuery, analyze_result
 from fallback import fallback
 
-load_dotenv(Path(__file__).with_name(".env"), override=False)
+load_dotenv(ENV_FILE, override=False)
 
 
 app = FastAPI(title='EVRAZ HR Analytics')
 logger = logging.getLogger('uvicorn.error')
 
-DB = Path(__file__).with_name('hr.db')
-WEB_DIST = Path(__file__).with_name('dist')
+DB = DB_PATH
 
 if (WEB_DIST / 'assets').is_dir():
     app.mount(

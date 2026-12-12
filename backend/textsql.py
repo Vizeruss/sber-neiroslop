@@ -10,9 +10,9 @@ from pathlib import Path
 from dotenv import load_dotenv
 from core.catalog import unavailable_metric_message
 from core.diagnostics import LLMFailure, call_llm, log_event
+from settings import DB_PATH, ENV_FILE
 
-DB = Path(__file__).with_name("hr.db")
-ENV_FILE = Path(__file__).with_name(".env")
+DB = DB_PATH
 
 
 def load_environment():

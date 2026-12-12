@@ -1,7 +1,7 @@
 import unittest,json
 from pathlib import Path
 from core.service import ask
-DB=Path(__file__).resolve().parents[1]/'hr.db'
+DB=Path(__file__).resolve().parents[1]/'data'/'hr.db'
 class Regression5(unittest.TestCase):
  def test_real_response_shapes(self):
   history=[]

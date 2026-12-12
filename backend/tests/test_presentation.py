@@ -10,7 +10,7 @@ from pathlib import Path
 class PresentationTests(unittest.TestCase):
     def result(self,s):
         sql,p=compile_sql(s)
-        c,r=execute_readonly(Path(__file__).resolve().parents[1]/'hr.db',sql,p)
+        c,r=execute_readonly(Path(__file__).resolve().parents[1]/'data'/'hr.db',sql,p)
         return present(s,c,r)
     def spec(self,**kw):
         return QuerySpec(('hires',),Period.year(2025),**kw)
@@ -44,7 +44,7 @@ class PresentationTests(unittest.TestCase):
         s=replace(self.spec(group_by=('site',)),metrics=('headcount','hires','turnover'))
         self.assertEqual({c['unit'] for c in self.result(s)['charts']},{'people','events','percent'})
     def test_switch(self):
-        s=self.spec(group_by=('site',)); sql,p=compile_sql(s); c,r=execute_readonly(Path(__file__).resolve().parents[1]/'hr.db',sql,p)
+        s=self.spec(group_by=('site',)); sql,p=compile_sql(s); c,r=execute_readonly(Path(__file__).resolve().parents[1]/'data'/'hr.db',sql,p)
         self.assertEqual(present(s,c,r)['data'],present(replace(s,format='table'),c,r)['data'])
     def test_null(self):
         s=replace(self.spec(group_by=('site',)),metrics=('turnover',))

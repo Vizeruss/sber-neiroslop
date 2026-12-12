@@ -3,7 +3,7 @@ from unittest.mock import patch
 from pathlib import Path
 from core.service import ask,run,decode
 from textsql import UnsafeQuery
-DB=Path(__file__).resolve().parents[1]/'hr.db'
+DB=Path(__file__).resolve().parents[1]/'data'/'hr.db'
 def mock(mode,ops): return lambda *_:json.dumps({'mode':mode,'operations':ops})
 class ServiceTest(unittest.TestCase):
  def test_flow(self):
