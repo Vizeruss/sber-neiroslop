@@ -24,7 +24,7 @@ GROUPS = Literal['site', 'department', 'grade']
 @router.get('/analytics')
 def analytics(
     metric: METRICS = 'headcount',
-    year: int = 2026,
+    year: int = REPORT_END.year,
     site: str | None = None,
     group: GROUPS | None = None,
 ):
