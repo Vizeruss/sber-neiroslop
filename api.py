@@ -1,18 +1,20 @@
 import logging
 import json
 import re
-
+import tempfile
 from pathlib import Path
+
 import sqlite3
 import calendar
 from typing import Literal
 from datetime import date
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+import psycopg
 
 from metrics import turnover_sql, describe, METHOD, resolve_turnover, turnover_plan
 from textsql import generate, execute, UnsafeQuery, analyze_result
@@ -137,6 +139,17 @@ class Ask(BaseModel):
     )
 
 
+class CandidateConnection(BaseModel):
+    database_url: str = Field(min_length=1, max_length=4096)
+    db_schema: str = Field(default="public", min_length=1, max_length=255, alias="schema")
+    table: str = Field(min_length=1, max_length=255)
+    id_column: str = Field(min_length=1, max_length=255)
+    name_column: str = Field(min_length=1, max_length=255)
+    position_column: str = Field(min_length=1, max_length=255)
+    fit_column: str = Field(min_length=1, max_length=255)
+    limit: int = Field(default=500, ge=1, le=500)
+
+
 @app.post('/ask')
 def ask(body: Ask, response: Response):
     from core.service import ask as run_ask
@@ -169,6 +182,97 @@ def ask(body: Ask, response: Response):
         raise HTTPException(503,'LLM unavailable')
     finally:
         end_request(token)
+
+
+@app.post('/candidates/connect')
+def candidates_connect(body: CandidateConnection):
+    from candidate_db import (
+        CandidateQuery,
+        fetch_postgres,
+        group_candidates,
+        validate_postgres_url,
+    )
+
+    try:
+        validate_postgres_url(body.database_url)
+        candidates = fetch_postgres(
+            body.database_url,
+            CandidateQuery(
+                schema=body.db_schema,
+                table=body.table,
+                id_column=body.id_column,
+                name_column=body.name_column,
+                position_column=body.position_column,
+                fit_column=body.fit_column,
+                limit=body.limit,
+            )
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    except psycopg.Error as exc:
+        logger.warning('Candidate database connection failed: %s', exc)
+        raise HTTPException(502, 'Не удалось подключиться к базе пользователей')
+
+    return {
+        "users": candidates,
+        "groups": group_candidates(candidates),
+    }
+
+
+@app.post('/candidates/upload')
+async def candidates_upload(
+    file: UploadFile = File(...),
+    table: str = Form(...),
+    id_column: str = Form(...),
+    name_column: str = Form(...),
+    position_column: str = Form(...),
+    fit_column: str = Form(...),
+    limit: int = Form(default=500),
+):
+    from candidate_db import CandidateQuery, fetch_sqlite, group_candidates
+
+    if not file.filename or Path(file.filename).suffix.lower() not in {
+        '.db', '.sqlite', '.sqlite3'
+    }:
+        raise HTTPException(422, 'Выберите SQLite-файл .db, .sqlite или .sqlite3')
+    if not 1 <= limit <= 500:
+        raise HTTPException(422, 'Limit must be between 1 and 500')
+
+    temp_file = tempfile.NamedTemporaryFile(
+        prefix='candidate-', suffix=Path(file.filename).suffix.lower(), delete=False
+    )
+    temp_path = Path(temp_file.name)
+    try:
+        total_size = 0
+        with temp_file:
+            while chunk := await file.read(1024 * 1024):
+                total_size += len(chunk)
+                if total_size > 50 * 1024 * 1024:
+                    raise HTTPException(413, 'SQLite-файл больше 50 МБ')
+                temp_file.write(chunk)
+
+        candidates = fetch_sqlite(
+            temp_path,
+            CandidateQuery(
+                schema='main',
+                table=table,
+                id_column=id_column,
+                name_column=name_column,
+                position_column=position_column,
+                fit_column=fit_column,
+                limit=limit,
+            ),
+        )
+    except sqlite3.Error as exc:
+        logger.warning('Candidate SQLite upload failed: %s', exc)
+        raise HTTPException(422, 'Не удалось прочитать SQLite-файл или указанные поля')
+    finally:
+        temp_path.unlink(missing_ok=True)
+
+    return {
+        "users": candidates,
+        "groups": group_candidates(candidates),
+    }
 
 
 @app.get('/overview')
