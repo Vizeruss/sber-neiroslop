@@ -61,15 +61,16 @@
 | Обзорный дашборд | `backend/app/overview.py`, `backend/app/routers/overview.py` |
 | Годовой агрегат `/analytics` | `backend/app/routers/analytics.py` |
 | База кандидатов | `backend/app/candidates.py`, `backend/app/routers/candidates.py` |
+| Диалоги версии `/prod` (SQLite) | `backend/app/db/`, `backend/app/routers/prod.py` |
 | Старый структурированный путь (регрессии) | `backend/app/core/service.py`, `models.py`, `catalog.py`, `compiler.py`, `presentation.py`, `insights.py` |
 | Text-to-SQL старого пути и политика SQL | `backend/app/sql/llm_sql.py`, `backend/app/sql/policy.py` |
 | Промпт и разбор намерения старого пути | `backend/app/core/llm_intent.py` |
 | Лимиты, таймауты, read-only | `backend/app/core/executor.py`, `backend/app/semantic/executor.py` |
 | Официальная схема, DDL и методики | `backend/data/official/` |
 | Компактная схема данных | `backend/data/build.py` |
-| Пути к двум БД, периодам, статике, `.env` | `backend/app/settings.py` |
+| Пути к базам, периодам, статике, `.env` | `backend/app/settings.py` |
 | Запуск и тесты монорепозитория | `start.bat`, `package.json`, `scripts/dev.mjs`, `scripts/test.mjs`, `scripts/db-build.mjs` |
-| Спецификация новой фичи (СТ) | каталог `specs/<TASK-ID>-<slug>/` (режимы `lite`/`full`; в `full` — ещё `design.md` и `tasks.md`), шаблон — `.agents/skills/spec/templates/new-feature/`, правила — `.agents/skills/spec/SKILL.md` |
+| Спецификация новой фичи (СТ) | каталог `specs/<TASK-ID>-<slug>/` — обязателен для любого изменения: `README.md`, `intent.md`, `scope.md`, `module.md`, `acceptance.md` и `tasks.md` пишутся всегда, `design.md` — в режиме `full`; шаблон — `.agents/skills/spec/templates/new-feature/`, правила — `.agents/skills/spec/SKILL.md` |
 | UI, страницы, состояние | `frontend/src/App.jsx` |
 | Компоненты страниц | `frontend/src/components/` |
 | Рендер результатов, экспорт | `frontend/src/Results.jsx`, `frontend/src/lib/export.js` |
@@ -114,7 +115,7 @@
 ## Конвенции
 
 - Зависимости держим минимальными: Python — `backend/requirements.txt`, JS — `package.json`. Новые библиотеки (особенно chart/UI) не добавляем без необходимости — графики рисуются inline-SVG.
-- Контекст диалога stateless на сервере: клиент присылает `history`, сервер её валидирует и усекает. Локальное состояние — `localStorage`, ключ `evraz-v2-release`.
+- Контекст диалога stateless на сервере (кроме версии `/prod`: она хранит диалоги в SQLite `backend/data/dialogs.db`): клиент присылает `history`, сервер её валидирует и усекает. Фронтенд ведёт диалоги через `/prod/*`, а отчёты и закреплённые показатели хранит в `localStorage` под ключом `evraz-v2-release`.
 - Продакшн-аналитика идёт по официальному датасету; `hr.db` и `app.core` — это старый контракт, его поведение фиксируют тесты, новые HTTP-фичи на него не опираются.
 - Тесты — `unittest`, без обращений к реальной LLM: подменяйте `completion`/`call_llm`/`gigachat_completion` заглушками (см. `backend/tests/test_analytics_integration.py` и `test_semantic_core_regressions.py`).
 - Меняя поведение, обновляйте `ARCHITECTURE.md` в том же изменении.
