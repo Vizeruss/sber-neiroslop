@@ -67,7 +67,7 @@
 
 - Легаси-модули (`metrics.py`, `planner.py`, `intent.py`, `dialogue.py`) **удалены**; `backend/tests/test_no_legacy_imports.py` не даёт вернуть их импорт в `backend/app`.
 - Граница отчётного периода задана один раз — `REPORT_START`/`REPORT_END` в `backend/app/settings.py`; каталог, компилятор, презентация, промпты и вью `hr_events` в `backend/data/build.py` берут даты оттуда.
-- Справочник предприятий и подразделений для кода — `backend/app/reference.py`; в `frontend/src/App.jsx` ещё остаётся копия, её снимает фаза 5. Источник истины — БД (`backend/app/core/service.domains`).
+- Справочник предприятий и подразделений для кода — `backend/app/reference.py`; фронтенд получает те же значения из `GET /meta`. Источник истины — БД (`backend/app/core/service.domains`), совпадение проверяют `test_reference.py` и `test_meta.py`.
 - `backend/app/core/diagnostics.py` работает через `httpx`, который объявлен в `backend/requirements.txt` явно; `gigachat` остаётся обязательной зависимостью.
 - Аутентификации и CORS-политики нет: проект рассчитан на локальный запуск. Не публикуйте наружу без внешнего периметра.
 - `npm run db:build` удаляет `backend/data/hr.db` — не запускайте на данных, которые нужны.
