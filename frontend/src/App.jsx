@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   api,
   createInitialState,
+  exportReportCsv,
+  exportReportExcel,
   getRequestError,
   saveState,
   uid,
@@ -245,6 +247,22 @@ function Overview({ year, site, department, onFilterChange, onInvestigate }) {
   }, [year, site, department]);
 
   const top = data?.deviations?.[0];
+  const exportOverview = (format) => {
+    if (!data) return;
+    const report = {
+      title: `Обзор персонала ${year}`,
+      columns: ["Месяц", "Принято", "Уволено", "Переводы", "Численность"],
+      rows: data.trend.map((item) => [
+        months[item.month - 1],
+        item.hire,
+        item.dismissal,
+        item.transfer,
+        item.headcount,
+      ]),
+    };
+    if (format === "excel") exportReportExcel(report);
+    else exportReportCsv(report);
+  };
   return (
     <section className="overview">
       <h1>Обзор персонала</h1>
@@ -293,6 +311,13 @@ function Overview({ year, site, department, onFilterChange, onInvestigate }) {
           </select>
         </label>
       </div>
+      {data && !loading && (
+        <div className="report-actions overview-export">
+          <span className="muted">Выгрузить обзор:</span>
+          <button onClick={() => exportOverview("excel")}>Excel</button>
+          <button onClick={() => exportOverview("csv")}>CSV</button>
+        </div>
+      )}
       {loading && <p className="loading">Загрузка обзора…</p>}
       {error && <p className="error">{error}</p>}
       {data && !loading && (

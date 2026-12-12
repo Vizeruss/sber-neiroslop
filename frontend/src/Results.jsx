@@ -1,5 +1,5 @@
 import React from "react";
-import { label } from "./utils.js";
+import { exportReportCsv, exportReportExcel, label } from "./utils.js";
 
 const palette = ["#eb8625", "#c82d20", "#ffbf29", "#777"];
 
@@ -371,30 +371,6 @@ export function ReportCard({
   const mode = ["text", "chart", "table"].includes(report.mode)
     ? report.mode
     : autoMode(report);
-  const csv = () => {
-    const content = [report.columns.map(label), ...report.rows]
-      .map((row) =>
-        row
-          .map((value) => {
-            const safe =
-              typeof value === "string" && /^[=+@\-\t\r]/.test(value)
-                ? `'${value}`
-                : (value ?? "");
-            return `"${String(safe).replaceAll('"', '""')}"`;
-          })
-          .join(";"),
-      )
-      .join("\n");
-    const url = URL.createObjectURL(
-      new Blob(["\ufeff", content], { type: "text/csv" }),
-    );
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = "report.csv";
-    anchor.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 0);
-  };
-
   return (
     <article className="panel report-card">
       <h2>{report.title}</h2>
@@ -439,7 +415,8 @@ export function ReportCard({
             {pinned ? "✓ Закреплено" : "＋ На дашборд"}
           </button>
         )}
-        <button onClick={csv}>CSV</button>
+        <button onClick={() => exportReportExcel(report)}>Excel</button>
+        <button onClick={() => exportReportCsv(report)}>CSV</button>
       </div>
       <details className="report-details">
         <summary>SQL и источник</summary>
