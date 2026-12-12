@@ -238,15 +238,13 @@ class LLMIntegrationHardeningTests(unittest.TestCase):
             SimpleNamespace(message=SimpleNamespace(content='{"ok":true}'))
         ])
         with tempfile.TemporaryDirectory() as tmp:
-            module_copy = Path(tmp) / 'textsql.py'
-            module_copy.touch()
             certificate = Path(tmp) / 'russian_trusted_root_ca_pem.crt'
             certificate.write_text('dummy', encoding='utf-8')
             with patch.dict(os.environ, {
                 'GIGACHAT_CREDENTIALS': 'test-credential',
                 'GIGACHAT_MODEL': 'GigaChat-3-Ultra',
             }, clear=False), patch('app.sql.llm_sql.load_dotenv'), \
-                    patch.object(textsql, '__file__', str(module_copy)), \
+                    patch('app.settings.CA_BUNDLE', certificate), \
                     patch('gigachat.GigaChat', autospec=True) as client_type, \
                     patch('gigachat.models.Chat') as chat_type, \
                     patch('gigachat.models.Messages'), \

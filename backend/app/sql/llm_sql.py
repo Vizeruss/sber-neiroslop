@@ -8,6 +8,7 @@ import time
 import urllib.request
 from pathlib import Path
 from dotenv import load_dotenv
+from app import settings
 from app.core.catalog import unavailable_metric_message
 from app.core.diagnostics import LLMFailure, call_llm, log_event
 from app.reference import DEPARTMENTS, SITES, as_bullets
@@ -438,9 +439,7 @@ def gigachat_completion(system, payload):
     if not credentials:
         raise LLMFailure('configuration', 'credentials_missing') from None
 
-    certificate = Path(__file__).with_name(
-        "russian_trusted_root_ca_pem.crt"
-    )
+    certificate = settings.CA_BUNDLE
 
     if not certificate.is_file():
         raise LLMFailure('configuration', 'certificate_missing') from None
