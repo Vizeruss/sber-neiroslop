@@ -2,6 +2,8 @@
 __pycache__/
 .env
 *.pyc
+node_modules/
+dist/
 
 .venv/
 *.crt
