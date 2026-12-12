@@ -34,6 +34,13 @@ class OfficialDatasetTests(unittest.TestCase):
         self.assertEqual(response['rows'], [[6354]])
         completion.assert_not_called()
 
+    def test_headcount_by_enterprise_for_year_uses_plan(self):
+        with patch('app.agent.runtime.gigachat_completion') as completion:
+            response = ask('Численность по предприятиям за 2025 год', [])
+        self.assertEqual(len(response['rows']), 6)
+        self.assertEqual(sum(row[1] for row in response['rows']), 6265)
+        completion.assert_not_called()
+
     def test_executor_rejects_personal_and_mutating_sql(self):
         for query in (
             'DELETE FROM d_emp',

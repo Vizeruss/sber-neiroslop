@@ -6,7 +6,7 @@ import calendar
 import re
 from datetime import date, timedelta
 
-from app.semantic.source import catalog
+from app.semantic.source import catalog, connect
 
 from .intent import parse_intent
 
@@ -349,7 +349,6 @@ def _headcount_plan(intent, metrics):
     start, end = _period_bounds(intent)
     if intent["period"]["kind"] in ("year", "quarter", "half", "range"):
         with_date = "SELECT MAX(rep_dt) FROM f_hc_month WHERE rep_dt >= ? AND rep_dt < ?"
-        from .source import connect
         with connect() as con:
             row = con.execute(with_date, (start, min(end, (DATA_END + timedelta(days=1)).isoformat()))).fetchone()
         if row and row[0]:
