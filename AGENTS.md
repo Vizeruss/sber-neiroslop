@@ -38,6 +38,7 @@
 | Схема данных | `backend/data/build.py` |
 | Пути к базе, статике, `.env` | `backend/app/settings.py` |
 | Запуск и тесты монорепозитория | `package.json`, `scripts/dev.mjs`, `scripts/test.mjs` |
+| Спецификация новой фичи (СТ) | `specs/`, шаблон — `.agents/skills/spec/templates/new-feature.md`, правила — `.agents/skills/spec/SKILL.md` |
 | UI, страницы, состояние | `frontend/src/App.jsx` |
 | Компоненты страниц | `frontend/src/components/` |
 | Рендер результатов, экспорт | `frontend/src/Results.jsx`, `frontend/src/lib/export.js` |
