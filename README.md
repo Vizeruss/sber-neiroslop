@@ -77,6 +77,10 @@ cd backend
 сертификата ассистент работает в резервном режиме, обзор и `/analytics`
 доступны независимо.
 
+`start.bat` (и `npm run dev`) читает `backend/.env` до запуска бэкенда и после
+старта печатает статус: `GigaChat: настроен` или инструкцию по настройке.
+Шаблон переменных — [.env.example](.env.example).
+
 Для реального GigaChat нужен корпоративный корневой сертификат
 `russian_trusted_root_ca_pem.crt` по пути `settings.CA_BUNDLE`
 (по умолчанию `backend/certs/`, переопределяется `GIGACHAT_CA_BUNDLE`).

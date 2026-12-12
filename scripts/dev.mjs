@@ -13,7 +13,7 @@
  * Windows-обёртка для двойного клика — start.bat в корне репозитория.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import net from "node:net";
 import path from "node:path";
@@ -32,6 +32,7 @@ const venvPython = path.join(
 );
 const requirements = path.join(backendDir, "requirements.txt");
 const depsStamp = path.join(venvDir, ".requirements.stamp");
+const envFile = path.join(backendDir, ".env");
 
 const API_PORT = 8000;
 const WEB_PORT = 5173;
@@ -54,6 +55,42 @@ let stopping = false;
 function fail(message) {
   console.error(`\n[ошибка] ${message}`);
   process.exit(1);
+}
+
+function readBackendEnv() {
+  if (!existsSync(envFile)) {
+    return {};
+  }
+  const values = {};
+  let text;
+  try {
+    text = readFileSync(envFile, "utf8");
+  } catch {
+    return values;
+  }
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.replace(/^\uFEFF/, "").trim();
+    if (!line || line.startsWith("#")) {
+      continue;
+    }
+    const match = line.match(
+      /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/
+    );
+    if (!match) {
+      continue;
+    }
+    let value = match[2].trim();
+    const quoted =
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"));
+    if (quoted) {
+      value = value.slice(1, -1);
+    } else {
+      value = value.replace(/\s+#.*$/, "").trim();
+    }
+    values[match[1]] = value;
+  }
+  return values;
 }
 
 function run(command, args, options = {}) {
@@ -262,7 +299,7 @@ async function waitForPorts(ports, timeoutMs) {
 }
 
 function launch(name, command, args, options) {
-  const child = spawn(command, args, { ...options, env: process.env });
+  const child = spawn(command, args, { env: process.env, ...options });
   child.on("error", (error) => {
     console.error(`\nНе удалось запустить ${name}: ${error.message}`);
     stop(1);
@@ -350,6 +387,40 @@ Windows:      start.bat (двойной клик)
   --help        эта справка`);
 }
 
+async function reportLlmStatus(backendEnv) {
+  const provider = (backendEnv.LLM_PROVIDER || "gigachat").trim().toLowerCase();
+  try {
+    const response = await fetch(
+      `http://127.0.0.1:${API_PORT}/health`,
+      { signal: AbortSignal.timeout(3000) }
+    );
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+    const health = await response.json();
+    if (health.llm_configured) {
+      console.log(
+        provider === "gemini" ? "LLM (Gemini): настроена" : "GigaChat: настроен"
+      );
+      return;
+    }
+    console.log(
+      provider === "gemini"
+        ? "LLM (Gemini): не настроена — ассистент работает в резервном режиме."
+        : "GigaChat: не настроен — ассистент работает в резервном режиме."
+    );
+    console.log(
+      provider === "gemini"
+        ? "  Добавьте GEMINI_API_KEY и GEMINI_MODEL в backend/.env."
+        : "  Добавьте GIGACHAT_CREDENTIALS в backend/.env и сертификат russian_trusted_root_ca_pem.crt в backend/certs/."
+    );
+  } catch {
+    console.log(
+      "GigaChat: не удалось проверить статус — /health недоступен."
+    );
+  }
+}
+
 async function main() {
   const args = new Set(process.argv.slice(2));
   const known = new Set(["--no-browser", "--help", "-h"]);
@@ -369,6 +440,7 @@ async function main() {
 
   console.log("EVRAZ HR Analytics — запуск проекта");
   checkNode();
+  const backendEnv = { ...readBackendEnv(), ...process.env };
 
   const python = ensurePython();
   installPythonDeps(python);
@@ -403,7 +475,7 @@ async function main() {
       String(API_PORT),
       "--reload",
     ],
-    { cwd: backendDir, stdio: "inherit" }
+    { cwd: backendDir, stdio: "inherit", env: backendEnv }
   );
 
   const bin = viteBin();
@@ -430,6 +502,7 @@ async function main() {
   console.log(`Приложение: ${pageUrl}`);
   console.log(`API:        http://127.0.0.1:${API_PORT} (документация: /docs)`);
   console.log("Остановка:  Ctrl+C");
+  await reportLlmStatus(backendEnv);
   if (withBrowser) {
     openBrowser(pageUrl);
   }
