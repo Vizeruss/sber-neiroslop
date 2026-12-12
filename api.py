@@ -11,6 +11,7 @@ from datetime import date
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from textsql import generate, execute, UnsafeQuery, analyze_result
@@ -21,13 +22,25 @@ app = FastAPI(title='EVRAZ HR Analytics')
 logger = logging.getLogger('uvicorn.error')
 
 DB = Path(__file__).with_name('hr.db')
+WEB_DIST = Path(__file__).with_name('dist')
+
+if (WEB_DIST / 'assets').is_dir():
+    app.mount(
+        '/assets',
+        StaticFiles(directory=WEB_DIST / 'assets'),
+        name='assets'
+    )
 
 
 @app.get('/')
 def home():
-    return FileResponse(
-        Path(__file__).with_name('index.html')
-    )
+    index = WEB_DIST / 'index.html'
+    if not index.is_file():
+        raise HTTPException(
+            503,
+            'Frontend is not built. Run npm run dev or npm run build.'
+        )
+    return FileResponse(index)
 
 
 @app.get('/analytics')

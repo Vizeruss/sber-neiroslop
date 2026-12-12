@@ -6,12 +6,14 @@ Python 3.12, FastAPI, SQLite, GigaChat. Синтетические данные,
 npm install
 npm run dev
 ```
-При первом запуске создаётся `.venv` и устанавливаются Python-зависимости из `requirements.txt`; затем сервер доступен на http://127.0.0.1:8000. Для запросов к GigaChat задайте `GIGACHAT_CREDENTIALS` и `GIGACHAT_MODEL`, а также положите `russian_trusted_root_ca_pem.crt` рядом с `api.py` (сертификат исключён из Git). `.venv` исключена из Git.
+При первом запуске создаётся `.venv` и устанавливаются Python-зависимости из `requirements.txt`. Откройте React-интерфейс по адресу http://127.0.0.1:5173; API работает на http://127.0.0.1:8000. Для production-сборки выполните `npm run build`, затем запускайте FastAPI. Для запросов к GigaChat задайте `GIGACHAT_CREDENTIALS` и `GIGACHAT_MODEL`, а также положите `russian_trusted_root_ca_pem.crt` рядом с `api.py` (сертификат исключён из Git). `.venv`, `node_modules` и `dist` исключены из Git.
 
-Ручной запуск в Windows PowerShell из папки проекта:
+Ручная установка Python-зависимостей и production-запуск в Windows PowerShell из папки проекта:
 ```
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+npm install
+npm run build
 curl.exe -fL "https://gu-st.ru/content/lending/russian_trusted_root_ca_pem.crt" -o russian_trusted_root_ca_pem.crt
 $secret = Read-Host "Authorization key" -AsSecureString
 $env:GIGACHAT_CREDENTIALS = [System.Net.NetworkCredential]::new("", $secret).Password
