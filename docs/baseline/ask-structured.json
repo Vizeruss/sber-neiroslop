@@ -1,0 +1,26 @@
+{
+  "columns": [
+    "site",
+    "total"
+  ],
+  "format": "chart",
+  "mode_source": "template",
+  "rows": [
+    [
+      "ЗСМК",
+      2480
+    ],
+    [
+      "Качканарский ГОК",
+      2458
+    ],
+    [
+      "НТМК",
+      2500
+    ]
+  ],
+  "sql": "SELECT site, COUNT(*) AS total FROM workforce WHERE valid_from <= '2025-12-31' AND (valid_to IS NULL OR valid_to > '2025-12-31') GROUP BY site ORDER BY site LIMIT 100",
+  "synthetic": true,
+  "title": "Численность · 2025",
+  "truncated": false
+}

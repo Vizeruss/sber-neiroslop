@@ -1,0 +1,15 @@
+{
+  "metric": "headcount",
+  "parameters": [
+    "2026-11-30",
+    "2026-11-30"
+  ],
+  "period_end": "2026-11-30",
+  "rows": [
+    {
+      "total": 8033
+    }
+  ],
+  "sql": "SELECT COUNT(*) AS total FROM workforce WHERE valid_from<=? AND (valid_to IS NULL OR valid_to>?) LIMIT 100",
+  "synthetic": true
+}
