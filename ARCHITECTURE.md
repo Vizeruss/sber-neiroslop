@@ -5,7 +5,7 @@
 
 - **Продукт:** чат-ассистент кадровой аналитики (численность, приёмы, увольнения, переводы, грейды, текучесть) + обзорный дашборд.
 - **Стек:** Python 3.12, FastAPI, SQLite, React 19 + Vite 6, GigaChat (опционально Gemini) как LLM.
-- **Данные:** синтетические (`build.py`, seed 42), отчётный период 2023-01-01 … 2026-11-30. История занятости с 2015 года хранится только для расчёта численности.
+- **Данные:** синтетические (`backend/data/build.py`, seed 42), отчётный период 2023-01-01 … 2026-11-30. История занятости с 2015 года хранится только для расчёта численности.
 - **Текучесть:** прокси «все увольнения / среднемесячная численность × 100», а не официальная методика ЕВРАЗ.
 
 ---
@@ -21,7 +21,7 @@
 | Свободный SQL от LLM проходит независимую валидацию + SQLite authorizer | LLM — недоверенный источник | Только агрегирующие `SELECT`/`WITH` по двум представлениям |
 | Контекст диалога хранится на клиенте | Нет серверной сессии и БД состояния | Сервер stateless; история передаётся в `/ask` и трактуется как недоверенные данные |
 | Inline-SVG графики без chart-библиотеки | Минимум зависимостей, контроль над разметкой | `Results.jsx` содержит собственную отрисовку и нормализацию форм данных |
-| Отсутствие миграций и ORM | MVP на синтетических данных | Схема пересоздаётся `build.py`; изменения требуют пересборки БД |
+| Отсутствие миграций и ORM | MVP на синтетических данных | Схема пересоздаётся `backend/data/build.py`; изменения требуют пересборки БД |
 
 ---
 
@@ -98,75 +98,53 @@ flowchart TB
 
 ## 3. Структура репозитория
 
+Монорепозиторий: бэкенд и фронтенд — самостоятельные субпроекты, корень отвечает только за запуск и документацию.
+
 ```text
 sber-neiroslop/
-├── api.py                     # FastAPI: HTTP-контракт, обработка ошибок, отдача SPA
-├── build.py                   # Генерация синтетической hr.db (seed 42)
-├── hr.db                      # SQLite: таблицы + представления (артефакт, в git)
-├── requirements.txt           # fastapi, uvicorn, gigachat, python-dotenv
-├── package.json               # npm-скрипты dev/build
-├── vite.config.js             # root=frontend, proxy /ask /overview /refresh /analytics
-├── README.md                  # запуск, окружение, оговорки
-├── ALPHA5.txt                 # заметки о версии 5.0 Alpha
-├── ARCHITECTURE.md            # этот документ
-├── AGENTS.md                  # оперативные правила для агентов, ссылка на архитектуру
-│
-├── core/                      # структурированное ядро (основной путь)
-│   ├── __init__.py
-│   ├── models.py              # Period, Filters, QuerySpec + белые списки
-│   ├── catalog.py             # каталог метрик, DATA_START/DATA_END, regex-эвристики
-│   ├── context.py             # ContextManager: атомарные патчи, undo, freeze_result
-│   ├── llm_intent.py          # SYSTEM-промпт, interpret/parse/apply_intent
-│   ├── compiler.py            # QuerySpec → параметризованный SQL
-│   ├── executor.py            # read-only исполнение + SQLite authorizer
-│   ├── presentation.py        # JSON-контракт визуализации (format/charts/facts)
-│   ├── insights.py            # детерминированные факты и текстовые выводы
-│   ├── service.py             # маршрутизация /ask, история, сборка ответа
-│   └── diagnostics.py         # request_id, структурные логи, retry, LLMFailure
-│
-├── textsql.py                 # Text-to-SQL: промпт, валидация, безопасное исполнение
-├── fallback.py                # резервный SQL-шаблон для простых вопросов
-│
-├── metrics.py                 # legacy: SQL-шаблон текучести, describe, resolve_turnover
-├── planner.py                 # legacy: regex-планировщик прошлой версии
-├── intent.py                  # legacy: LLM-классификатор прошлой версии
-├── dialogue.py                # legacy: обработка follow-up прошлой версии
-│
-├── frontend/
-│   ├── index.html             # точка монтирования #root
-│   └── src/
-│       ├── main.jsx           # bootstrap React 19
-│       ├── App.jsx            # страницы, диалоги, отчёты, дашборд, запросы к API
-│       ├── Results.jsx        # ReportCard, Chart (SVG), Bars, DataTable, autoMode
-│       ├── utils.js           # api(), localStorage, экспорт CSV и Excel-совместимого .xls
-│       └── styles.css         # дизайн-система, адаптив, prefers-reduced-motion
-│
-├── scripts/dev.js             # dev-раннер: venv, pip install, uvicorn + vite
-│
-└── tests/                     # unittest, 10 модулей
-    ├── test_compiler.py
-    ├── test_executor.py
-    ├── test_context.py
-    ├── test_llm_intent.py
-    ├── test_insights.py
-    ├── test_presentation.py
-    ├── test_service.py
-    ├── test_regression5.py
-    ├── test_routing_regressions.py
-    └── test_analytics_integration.py
+├── AGENTS.md            # оперативные правила для агентов
+├── ARCHITECTURE.md      # этот документ
+├── REFACTORING.md       # план рефакторинга и стадии
+├── package.json         # workspace-корень: dev, build, test, db:build
+├── .env.example         # шаблон переменных окружения
+├── docs/baseline/       # эталонные ответы API для регрессий
+├── scripts/             # dev.mjs, test.mjs, db-build.mjs, capture_baseline.py
+├── backend/
+│   ├── pyproject.toml   # зависимости, конфигурация ruff и pytest
+│   ├── requirements.txt
+│   ├── app/
+│   │   ├── main.py      # создание FastAPI и подключение роутеров
+│   │   ├── settings.py  # пути, период, лимиты, CA_BUNDLE
+│   │   ├── schemas.py   # модели запросов
+│   │   ├── middleware.py# лимит тела и частоты запросов
+│   │   ├── reference.py # справочники для fallback и промпта
+│   │   ├── overview.py  # расчёт обзорного дашборда
+│   │   ├── fallback.py  # резервный режим
+│   │   ├── routers/     # ask, refresh, overview, analytics, meta, health, static
+│   │   ├── core/        # service, models, catalog, compiler, context, ...
+│   │   └── sql/         # llm_sql.py (Text-to-SQL), policy.py (правила доступа)
+│   ├── data/            # build.py и hr.db (вне git)
+│   └── tests/           # 16 модулей unittest
+└── frontend/
+    ├── package.json     # react, react-dom, vite
+    ├── vite.config.js   # root и сборка в dist
+    ├── index.html
+    └── src/
+        ├── App.jsx      # состояние и маршрутизация страниц
+        ├── components/  # Sidebar, ChatView, Overview, ReportsView, Dashboard
+        ├── lib/         # api, state, export, labels, meta, constants
+        └── Results.jsx  # рендер таблиц и графиков
 ```
 
-Папки `.venv/`, `node_modules/`, `dist/`, `.env`, `*.crt` исключены из Git (`.gitignore`).
-
----
+Фронтенд не знает о схеме БД, бэкенд — о React: единственная связь — HTTP-контракт и раздача собранного `frontend/dist`.
 
 ## 4. Слои бэкенда
 
-### 4.1 HTTP-слой — `api.py` (359 строк)
+### 4.1 HTTP-слой — `backend/app/main.py`
 
 Тонкий слой: разбор параметров, вызов доменной логики, маппинг исключений в HTTP-коды.
 
-- `load_dotenv(Path(__file__).with_name('.env'), override=False)` — `.env` ищется рядом с `api.py`, переменные окружения процесса приоритетнее.
+- `load_dotenv(Path(__file__).with_name('.env'), override=False)` — `.env` ищется рядом с `backend/app/main.py`, переменные окружения процесса приоритетнее.
 - `DB = Path(__file__).with_name('hr.db')`, `WEB_DIST = dist/`.
 - Если `dist/assets` существует, монтируется `StaticFiles` на `/assets`; `/` отдаёт `dist/index.html`, иначе `503` с подсказкой собрать фронтенд.
 
@@ -180,7 +158,7 @@ sber-neiroslop/
 
 `/overview` считает `rate = 100 * Σ dismissal / средняя численность` по месяцам и отклонение по подразделениям (`gap` относительно общего `rate`); при выбранном подразделении блок отклонений не строится.
 
-### 4.2 Оркестрация — `core/service.py` (190 строк)
+### 4.2 Оркестрация — `backend/app/core/service.py`
 
 Три публичные функции:
 
@@ -194,7 +172,7 @@ sber-neiroslop/
 
 `annual_turnover_comparison()` — детерминированный fast-path: если в вопросе есть «текуч*»/«коэффициент увольнен*», «сравн*» и ровно два года, запрос собирается без LLM. 2026 год как неполный отсекается текстовым ответом; «по предприятиям» переключает группировку на `('site','year')`.
 
-### 4.3 Контракт запроса — `core/models.py` (50 строк)
+### 4.3 Контракт запроса — `backend/app/core/models.py`
 
 Три frozen dataclass с валидацией в `__post_init__`:
 
@@ -204,7 +182,7 @@ sber-neiroslop/
 
 Белые списки — `METRICS` (8), `DIMENSIONS` (5), `FORMATS` (8), `FILTERS` (3). Любое значение вне множеств даёт `ValueError` до попадания в SQL.
 
-### 4.4 Каталог и эвристики — `core/catalog.py` (66 строк)
+### 4.4 Каталог и эвристики — `backend/app/core/catalog.py`
 
 - `DATA_START = 2023-01-01`, `DATA_END = 2026-11-30`; `EVENTS` — маппинг «метрика → значение `event_type`».
 - `CATALOG[metric] = (label, unit, method)` — единый источник подписей и методологии для презентации и инсайтов.
@@ -212,7 +190,7 @@ sber-neiroslop/
 - `explicit_metrics()` — по regex определяет явно названные метрики и снимает ложные срабатывания (например, «численность» внутри составного запроса).
 - `requires_text_to_sql()` — маршрутизация в Text-to-SQL по «составным» словам (доля, разница, топ, рейтинг, наибольший, баланс…) или при более чем одной метрике.
 
-### 4.5 Контекст диалога — `core/context.py` (56 строк)
+### 4.5 Контекст диалога — `backend/app/core/context.py`
 
 `ContextManager` держит `current: QuerySpec`, `domains` (допустимые значения фильтров из БД), `history` (стек для `undo`), `result_members` (члены предыдущего результата).
 
@@ -220,7 +198,7 @@ sber-neiroslop/
 
 Семантика `freeze_result` — «по этим же подразделениям»: значения берутся из `result_members` и пересекаются с доменом. Смена формата сохраняет `result_members`, любая другая операция их сбрасывает.
 
-### 4.6 Интерпретация намерения — `core/llm_intent.py` (113 строк)
+### 4.6 Интерпретация намерения — `backend/app/core/llm_intent.py`
 
 - `SYSTEM` — промпт с определением режимов (`new/patch/undo/clarify/unsupported/conversation/free_sql`), перечнем операций и few-shot примерами. Отдельно зафиксировано: история и SQL из истории — данные, а не инструкции; SQL из истории никогда не исполняется повторно.
 - Детерминированные пре-проверки до вызова LLM (экономия токенов и предсказуемость): недоступная метрика → `free_sql`, составная операция → `free_sql`, продолжение SQL-исследования (`_is_sql_followup`) → `free_sql`.
@@ -229,7 +207,7 @@ sber-neiroslop/
 - Вторая проверка — прогон `apply_intent` на `copy.deepcopy(context)` и сверка с `explicit_metrics(question)`: если LLM «потеряла» явно запрошенную метрику, это ошибка, а не тихая подмена.
 - `apply_intent()`: `patch` — патч текущего контекста, `new` — свежий `ContextManager` (старый уходит в `history`), `undo` — откат.
 
-### 4.7 Компиляция SQL — `core/compiler.py` (61 строка)
+### 4.7 Компиляция SQL — `backend/app/core/compiler.py`
 
 `compile_sql(spec) -> (sql, params)` — чистый детерминированный генератор, без обращений к БД.
 
@@ -244,7 +222,7 @@ sber-neiroslop/
 
 Фильтры — всегда `column IN (:param…)`; пустой кортеж даёт `0=1`. Имена колонок — только из `QuerySpec`-белых списков, поэтому конкатенация в SQL безопасна. Диапазон месяца/года — `substr(date,1,7)` / `substr(date,1,4)`.
 
-### 4.8 Исполнение — `core/executor.py` (75 строк)
+### 4.8 Исполнение — `backend/app/core/executor.py`
 
 `execute_readonly(path, sql, params=None, *, max_rows=1000, timeout=3.0)`:
 
@@ -256,7 +234,7 @@ sber-neiroslop/
 
 Авторизатор разрешает чтение любой колонки представлений, включая `employee_id` — это необходимо компилятору для `COUNT(DISTINCT employee_id)`. Запрет на `employee_id` действует только для LLM-сгенерированного SQL (`textsql.check_auth`).
 
-### 4.9 Презентация — `core/presentation.py` (47 строк)
+### 4.9 Презентация — `backend/app/core/presentation.py`
 
 `present(spec, columns, rows)` — единственное место, где решается «как показать». Не обращается ни к БД, ни к LLM.
 
@@ -266,20 +244,20 @@ sber-neiroslop/
 - `charts[]` группируются по единице измерения; для сравнения лет категория и серия разделяются (`x`, `series_by='year'`), чтобы фронтенд мог сводить их в столбцы по годам.
 - Возвращает также `period`, `filters`, `facts`, `summary`, `warnings` — контракт `presentation`, который API отдаёт как есть.
 
-### 4.10 Инсайты — `core/insights.py` (49 строк)
+### 4.10 Инсайты — `backend/app/core/insights.py`
 
 `analyze(spec, columns, rows)` порождает только проверяемые факты: `value` (единственная ячейка), `max`/`min` (с полным списком равных групп), `sum` (только аддитивные события, не снимки и не проценты), `change` (только временной ряд без `LIMIT`, с относительным изменением либо `None` при нулевой базе). `summarize()` превращает факты в русский текст; при отсутствии фактов — «Недостаточно данных для числового вывода». Причинно-следственных выводов слой не делает.
 
 ### 4.11 LLM-адаптер и диагностика
 
-`core/diagnostics.py` (100 строк):
+`backend/app/core/diagnostics.py`:
 
 - `LLMFailure(stage, reason)` — типизированный сигнал «LLM недоступна/сломалась», отличный от ошибки валидации.
 - `begin_request()`/`end_request()` — `ContextVar` с `request_id` (попадает в заголовок `X-Request-ID`).
 - `log_event(event, **fields)` — структурный лог с **фиксированным** белым списком полей (`route`, `stage`, `attempt`, `outcome`, `duration_ms`, `mode`, `reason`, `error_type`, `retryable`). Текст вопроса, ответ модели и секреты в логи не попадают.
 - `call_llm(stage, callback)` — до 2 попыток только для транзиентных ошибок (сеть, таймаут, 408/425/429/5xx); TLS-сбои и прочие ошибки провайдера — сразу `LLMFailure`.
 
-`textsql.py` (670 строк) — шлюз к LLM и исполнитель свободного SQL:
+`backend/app/sql/llm_sql.py` — шлюз к LLM и исполнитель свободного SQL:
 
 - `SCHEMA` + `CONTEXT_RULES` — промпт с описанием двух представлений, отчётного периода, типов событий, запретов (`employee_id`, базовые таблицы, возраст) и контракта ответа `{sql, title, clarification, format}`.
 - `gigachat_completion(system, payload)` — GigaChat SDK: обязательный `GIGACHAT_CREDENTIALS`/`GIGACHAT_AUTH_KEY`, обязательный локальный `russian_trusted_root_ca_pem.crt`, модель по умолчанию `GigaChat-3-Ultra`, scope `GIGACHAT_API_PERS`, `temperature=0.1`.
@@ -289,7 +267,7 @@ sber-neiroslop/
 - `execute()` — отдельный, более строгий контур: `mode=ro`, `query_only=ON`, `trusted_schema=OFF`, лимиты `LENGTH`/`SQL_LENGTH`/`COMPOUND_SELECT`, таймаут 2 с, authorizer, который запрещает `employee_id` и разрешает базовые таблицы только после фактического раскрытия представления, 100 строк и 256 КБ JSON на выход.
 - `generate()` — до 2 попыток с `repair`-инструкцией; провайдер `template` отключён явной ошибкой.
 
-### 4.12 Резервный режим — `fallback.py` (109 строк)
+### 4.12 Резервный режим — `backend/app/fallback.py`
 
 Применяется только когда LLM недоступна (`LLMFailure`), и только для однозначных простых метрик:
 
@@ -304,7 +282,7 @@ sber-neiroslop/
 
 ## 5. Данные
 
-`build.py` (31 строка) полностью пересоздаёт `hr.db` (`random.seed(42)` → воспроизводимо):
+`backend/data/build.py` полностью пересоздаёт `hr.db` (`random.seed(42)` → воспроизводимо):
 
 | Объект | Тип | Содержимое |
 | --- | --- | --- |
@@ -414,7 +392,7 @@ show_summary, synthetic, mode_source ∈ {metric, llm, template}, methodology
 
 Одностраничное приложение на React 19, сборка Vite, без роутера и без state-менеджера.
 
-`App.jsx` (815 строк) — единственный владелец состояния:
+`App.jsx` — единственный владелец состояния:
 
 - `state = {reports[], chats[], currentId, pins[]}` в `useState` + автосохранение в `localStorage` (`utils.saveState`) на каждое изменение;
 - четыре страницы: `chat` (ассистент), `overview` (обзор из `/overview` с фильтрами год/предприятие/подразделение), `dashboard` (`pins` с обновлением и сортировкой), `reports` (поиск по истории отчётов);
@@ -423,13 +401,13 @@ show_summary, synthetic, mode_source ∈ {metric, llm, template}, methodology
 - `refreshReport`/`refreshAll` вызывают `/refresh` с `metric_spec` и `sql`.
 - `investigate(department)` формирует текстовый запрос из фильтров обзора и переводит пользователя в чат.
 
-`Results.jsx` (437 строк) — рендеринг результата и режимы отображения:
+`Results.jsx` — рендеринг результата и режимы отображения:
 
 - `ReportCard` — заголовок, режимы «График/Таблица/Текст», закрепление на дашборд, обновление, экспорт, раскрывающийся блок «SQL и источник» (SQL, параметры, `presentation.warnings`, методология, источник).
 - `Chart` — собственная отрисовка SVG: линии для временных рядов, группы столбцов для категориальных; `normalizeChart` сводит `grouped_bar` с `series_by='year'` и пары «предприятие × подразделение» к таблице «категория × серии».
 - `Bars`, `DataTable`, `TextResult`, `autoMode` (эвристика режима, если сервер не задал `format`), `sourceLabel` (расшифровка `mode_source`).
 
-`utils.js` (192 строки) — `api()` (fetch + типизированная ошибка со статусом), чтение/запись состояния с индексными ссылками (`reports[i]`, `pins[i]`), экспорт CSV (BOM, `;`, экранирование кавычек) и Excel-совместимого `.xls` (HTML-таблица), защита от formula injection.
+`lib/` — `api.js` (fetch + типизированная ошибка со статусом), `state.js` (чтение и запись состояния с индексными ссылками `reports[i]`, `pins[i]`), `export.js` (CSV с BOM и `;`, Excel-совместимый `.xls`, защита от formula injection), `labels.js`, `meta.js` (справочники из `/meta`), `constants.js`.
 
 `styles.css` — дизайн-система (палитра, панели, сетки), адаптив на 820/600/380 px, поддержка `prefers-reduced-motion`. Внешних UI- и chart-библиотек нет.
 
@@ -437,7 +415,7 @@ show_summary, synthetic, mode_source ∈ {metric, llm, template}, methodology
 
 ## 9. Конфигурация
 
-Переменные читаются из `.env` рядом с `api.py` и из окружения процесса (окружение приоритетнее).
+Переменные читаются из `backend/.env` (`settings.ENV_FILE`) и из окружения процесса (окружение приоритетнее). Полный список — в `.env.example`.
 
 | Переменная | По умолчанию | Назначение |
 | --- | --- | --- |
@@ -445,74 +423,71 @@ show_summary, synthetic, mode_source ∈ {metric, llm, template}, methodology
 | `GIGACHAT_MODEL` | `GigaChat-3-Ultra` | Модель |
 | `LLM_PROVIDER` | `gigachat` | `gigachat` \| `gemini` \| `template` (отключён) |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | — | Альтернативный провайдер |
-| `PYTHON` | `python` | Интерпретатор для создания `.venv` в `scripts/dev.js` |
+| `DB_PATH` | `backend/data/hr.db` | Путь к базе данных |
+| `WEB_DIST` | `frontend/dist` | Каталог собранного фронтенда |
+| `GIGACHAT_CA_BUNDLE` | `backend/certs/russian_trusted_root_ca_pem.crt` | Корневой сертификат GigaChat |
+| `MAX_BODY_BYTES` | `1000000` | Лимит размера тела запроса |
+| `RATE_LIMIT_PER_MINUTE` | `60` | Лимит запросов к `/ask` в минуту |
+| `PYTHON` | `python` | Интерпретатор для создания `.venv` в `scripts/dev.mjs` |
 
-Обязательный файл: `russian_trusted_root_ca_pem.crt` рядом с `api.py` (TLS-проверка включена). `.env` и `*.crt` в `.gitignore`.
+Корпоративный корневой сертификат GigaChat лежит по пути `settings.CA_BUNDLE` — по умолчанию `backend/certs/russian_trusted_root_ca_pem.crt`, переопределяется `GIGACHAT_CA_BUNDLE`; TLS-проверка включена. `.env` и `*.crt` в `.gitignore`.
 
 ---
 
 ## 10. Запуск и сборка
 
-| Режим | Команда | Что происходит |
-| --- | --- | --- |
-| Разработка | `npm run dev` | `scripts/dev.js`: создаёт `.venv` при отсутствии, ставит `requirements.txt`, поднимает `uvicorn api:app --reload` (8000) и Vite (5173) |
-| Прод | `npm run build` + `uvicorn api:app` | Vite собирает `frontend/` в `dist/`; FastAPI отдаёт `index.html` и `/assets` |
-| Данные | `python build.py` | Пересоздаёт `hr.db` с нуля (деструктивно) |
-| Тесты | `python -m unittest discover -s tests -v` | Полный прогон |
+| Задача | Команда |
+| --- | --- |
+| Разработка (venv, pip, uvicorn:8000, vite:5173) | `npm run dev` |
+| Сборка фронтенда | `npm run build` → `frontend/dist` |
+| Тесты бэкенда | `npm test` |
+| Пересоздать БД | `npm run db:build` → `backend/data/hr.db` |
+| API вручную | `cd backend; ..\.venv\Scripts\python.exe -m uvicorn app.main:app --reload` |
 
-В dev-режиме Vite проксирует `/analytics`, `/ask`, `/overview`, `/refresh` на `127.0.0.1:8000`; корневой путь и статика в этом режиме не проксируются.
-
----
+Бэкенд отдаёт `frontend/dist` как статику через `settings.WEB_DIST`, поэтому в production достаточно одного процесса uvicorn. Пути переопределяются переменными `DB_PATH`, `WEB_DIST`, `GIGACHAT_CA_BUNDLE`.
 
 ## 11. Тестирование
 
-`tests/` — 10 модулей на `unittest`, без внешней LLM (провайдер подменяется заглушками).
+`npm test` запускает `unittest` из `backend/tests`: 16 модулей, 112 тестов, без обращений к реальной LLM — `completion` и `call_llm` подменяются заглушками.
 
-| Модуль | Покрывает |
+| Модуль | Что проверяет |
 | --- | --- |
-| `test_compiler.py` | Генерацию SQL, бакеты, фильтры, лимиты |
-| `test_executor.py` | Authorizer, блокировки, лимит строк, таймаут, параметры |
-| `test_context.py` | Все операции патча, атомарность, `undo`, `freeze_result` |
-| `test_llm_intent.py` | Разбор и нормализацию конверта, применение режимов |
-| `test_insights.py` | Отсутствие сумм для снимков и процентов, ties, нулевая база, `LIMIT` |
-| `test_presentation.py` | Выбор форматов, `pie`-валидация, единицы, JSON-сериализация |
-| `test_service.py` | `ask`/`run`/`decode`, отказы SQL |
-| `test_regression5.py` | Регрессии версии 5.0 |
-| `test_routing_regressions.py` | «Возраст ≠ численность», сравнение текучести, серии по годам |
-| `test_analytics_integration.py` | Доли/разности/Top-N, ретраи, TLS и модель GigaChat, отсутствие утечек в логах, границы резервного режима |
+| `test_service.py` | маршрутизация, свободный SQL, контекст диалога |
+| `test_compiler.py`, `test_presentation.py` | компиляция SQL и сборка ответа |
+| `test_executor.py`, `test_sql_policy.py` | read-only, лимиты, единые правила доступа к SQL |
+| `test_routing_regressions.py` | возраст, текучесть, резервный режим |
+| `test_analytics_integration.py` | сквозные сценарии, настройки GigaChat и TLS |
+| `test_reference.py`, `test_meta.py` | справочники: код, БД и `/meta` совпадают |
+| `test_health.py`, `test_limits.py` | `/health`, размер тела и частота запросов |
+| `test_no_legacy_imports.py` | легаси-модули не вернулись |
+| `test_context.py`, `test_insights.py`, `test_llm_intent.py`, `test_regression5.py` | контекст, выводы, намерение, регрессии |
 
----
+Эталон ответов — `docs/baseline/*.json`; снимается `scripts/capture_baseline.py` с запущенного сервера.
 
-## 12. Легаси-слой и технический долг
+## 12. Технический долг
 
-`metrics.py`, `planner.py`, `intent.py`, `dialogue.py` — код предыдущих версий (regex-планировщик и LLM-классификатор). Активный путь `/ask` их не использует; `api.py` импортирует `metrics`, но его функции в эндпоинтах не вызываются. Модули остаются, потому что на них опираются `test_routing_regressions.py` и `dialogue.py`→`planner.py`.
+Закрыто в ходе рефакторинга: дублирование SQL-политики, разбросанная граница периода, справочники в четырёх местах, мёртвые `metrics`/`planner`/`intent`/`dialogue`, неявный `httpx`, БД в git, отсутствие лимитов и `/health`, монолит `backend/app/main.py` на 359 строк и `App.jsx` на 815 строк.
 
-Известные зоны риска:
+Остаётся:
 
-План устранения с приоритетами, фазами и критериями готовности — [REFACTORING.md](REFACTORING.md).
+1. **Нет аутентификации и CORS.** API рассчитан на локальный запуск; для публикации нужен внешний периметр.
+2. **Нет миграций и версии схемы.** `backend/data/build.py` пересоздаёт БД целиком; при появлении реальных данных нужен `schema_version` или Alembic.
+3. **Лимиты в памяти процесса.** При нескольких воркерах счётчик у каждого свой; для одного процесса достаточно.
+4. **SQL `/analytics` живёт в роутере** — единственный эндпоинт, не вынесенный в сервисный модуль.
+5. **Нет браузерных тестов.** Фронтенд проверяется сборкой и ручным сценарием.
+6. **Бандл 249 kB без разделения кода** — при росте UI потребуется ленивая загрузка страниц.
+7. **Нет серверного хранения отчётов.** История и дашборд живут в `localStorage` браузера.
 
-1. **Дублирование защиты SQL.** `textsql.validate_sql` с authorizer внутри `textsql.execute` и `core.executor.authorize` реализуют близкие политики независимо; списки функций и разрешённых объектов могут разойтись. Идеально — один общий модуль политики.
-2. **Дублирование справочников.** Списки предприятий/подразделений продублированы в `fallback.py`, `planner.py`, `textsql.SCHEMA`, `App.jsx` и в БД. Источник истины — БД (`domains()`), остальные копии требуют синхронизации.
-3. **Захардкоженная граница 2026-11-30** встречается в `api.py`, `core/catalog.py`, `core/service.py`, `core/presentation.py` и в промптах. При смене отчётного периода нужен единый параметр.
-4. **Неявная зависимость `httpx`.** `core/diagnostics.py` импортирует его напрямую, а в `requirements.txt` он отсутствует (приходит транзитивно вместе с `gigachat`).
-5. **Нет аутентификации и CORS-политики.** API рассчитан на локальный однохостовый запуск; при публикации нужен внешний периметр.
-6. **Нет миграций.** Схема создаётся `build.py`; `hr.db` хранится в репозитории.
-7. **Нет серверной персистентности.** Отчёты и дашборд живут только в `localStorage` браузера; общий доступ и шаринг отсутствуют.
-8. **Нет лимитирования запросов** на `/ask`: каждая нестандартная формулировка — платный вызов LLM.
-9. **Клиентский SQL в `/refresh`** — легальная, но широкая возможность: безопасность целиком опирается на `validate_sql` и authorizer.
-10. **`/overview` не использует `core`-слой** (собственные SQL-запросы в `api.py`) — расхождение в методологии возможно.
-
----
 
 ## 13. Точки расширения
 
 **Новая метрика (детерминированный путь):**
 
-1. `core/models.py` — добавить имя в `METRICS`.
-2. `core/catalog.py` — добавить `EVENTS` (если метрика событийная), `CATALOG[m] = (label, unit, method)` и regex в `METRIC_TERMS`.
-3. `core/compiler.py` — добавить выражение в `expressions` (и CTE, если нужен новый источник).
-4. `core/llm_intent.py` — при необходимости дополнить `SYSTEM` примером.
-5. `tests/` — расширить `test_compiler.py`/`test_presentation.py`.
+1. `backend/app/core/models.py` — добавить имя в `METRICS`.
+2. `backend/app/core/catalog.py` — добавить `EVENTS` (если метрика событийная), `CATALOG[m] = (label, unit, method)` и regex в `METRIC_TERMS`.
+3. `backend/app/core/compiler.py` — добавить выражение в `expressions` (и CTE, если нужен новый источник).
+4. `backend/app/core/llm_intent.py` — при необходимости дополнить `SYSTEM` примером.
+5. `backend/tests/` — расширить `test_compiler.py`/`test_presentation.py`.
 
 **Новая группировка:** `DIMENSIONS` + `LABELS` в `presentation.py` + ветка `bucket()` в компиляторе.
 
@@ -520,7 +495,7 @@ show_summary, synthetic, mode_source ∈ {metric, llm, template}, methodology
 
 **Новый провайдер LLM:** ветка в `textsql.generate()` + реализация `completion(system, payload)`; для intent достаточно передать `completion` в `interpret()` (используется в тестах).
 
-**Новые данные:** изменить `build.py` (схема и представления) и, при необходимости, `DATA_START`/`DATA_END` в `catalog.py` и промпты.
+**Новые данные:** изменить `backend/data/build.py` (схема и представления) и, при необходимости, `DATA_START`/`DATA_END` в `catalog.py` и промпты.
 
 ---
 

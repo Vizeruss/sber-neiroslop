@@ -1,9 +1,12 @@
 import unittest
-from app.core.models import QuerySpec,Period
-from app.core.insights import analyze,summarize
+from pathlib import Path
+
 from app.core.compiler import compile_sql
 from app.core.executor import execute_readonly
-from pathlib import Path
+from app.core.insights import analyze, summarize
+from app.core.models import Period, QuerySpec
+
+
 class InsightsTests(unittest.TestCase):
     def spec(self,m='net_hiring',group=('site',),**kw): return QuerySpec((m,),Period.year(2025),group_by=group,**kw)
     def test_real_max(self):

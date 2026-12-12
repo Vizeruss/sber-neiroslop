@@ -1,11 +1,14 @@
-import unittest,json
+import json
+import unittest
 from dataclasses import replace
 from datetime import date
-from app.core.models import QuerySpec,Period
-from app.core.presentation import present
+from pathlib import Path
+
 from app.core.compiler import compile_sql
 from app.core.executor import execute_readonly
-from pathlib import Path
+from app.core.models import Period, QuerySpec
+from app.core.presentation import present
+
 
 class PresentationTests(unittest.TestCase):
     def result(self,s):

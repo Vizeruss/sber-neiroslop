@@ -1,6 +1,7 @@
-from datetime import date
 import re
+
 from app.settings import REPORT_END, REPORT_START
+
 DATA_START=REPORT_START
 DATA_END=REPORT_END
 EVENTS={'hires':'hire','dismissals':'dismissal','transfers':'transfer','grade_changes':'grade_change'}

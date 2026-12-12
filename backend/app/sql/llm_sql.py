@@ -1,21 +1,20 @@
 
 import inspect
-import re
-import os
 import json
+import os
+import re
 import sqlite3
 import time
 import urllib.request
-from pathlib import Path
+
 from dotenv import load_dotenv
+
 from app import settings
 from app.core.catalog import unavailable_metric_message
 from app.core.diagnostics import LLMFailure, call_llm, log_event
 from app.reference import DEPARTMENTS, SITES, as_bullets
 from app.settings import DB_PATH, ENV_FILE, REPORT_END, REPORT_START
 from app.sql.policy import (
-    FUNCTIONS,
-    VIEWS,
     SqlAuthorizer,
     UnsafeQuery,
     validate_generated_sql,

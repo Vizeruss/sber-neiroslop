@@ -1,6 +1,8 @@
 """Deterministic facts from a bounded analytical result, not causal inference."""
 from math import isfinite
+
 from .catalog import CATALOG
+
 
 def number(x):
     return type(x) in (int,float) and isfinite(x)

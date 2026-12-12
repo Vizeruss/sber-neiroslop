@@ -5,7 +5,6 @@ from app.reference import DEPARTMENTS, SITES
 from app.settings import REPORT_END, REPORT_START
 from app.sql.llm_sql import execute
 
-
 METRIC_EVENTS = {
     'hires': 'hire',
     'dismissals': 'dismissal',

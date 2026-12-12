@@ -1,9 +1,13 @@
-import sqlite3, random, sys
-from datetime import date,timedelta
+import random
+import sqlite3
+import sys
+from datetime import date, timedelta
 from pathlib import Path
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.reference import DEPARTMENTS, GRADES, SITES
 from app.settings import REPORT_END, REPORT_START
+
 random.seed(42)
 p=Path(__file__).resolve().parent/'hr.db'; p.unlink(missing_ok=True)
 c=sqlite3.connect(p); c.executescript(f'''PRAGMA foreign_keys=ON;

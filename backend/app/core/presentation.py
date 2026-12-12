@@ -1,8 +1,9 @@
 """JSON-ready presentation contract; no database or LLM calls."""
 from dataclasses import asdict
 from datetime import timedelta
+
 from .catalog import CATALOG, DATA_END
-from .insights import analyze, summarize, number
+from .insights import analyze, number, summarize
 
 LABELS={'site':'Предприятие','department':'Подразделение','grade':'Грейд','month':'Месяц','year':'Год'}
 

@@ -8,17 +8,16 @@ from unittest.mock import patch
 import httpx
 from fastapi import HTTPException, Response
 
-from app.routers import ask as ask_route
-from app.schemas import Ask
-from app.sql import llm_sql as textsql
-from app.core.diagnostics import LLMFailure, call_llm, log_event
 from app.core.context import ContextManager
+from app.core.diagnostics import LLMFailure, call_llm, log_event
 from app.core.executor import QueryRejected, execute_readonly
 from app.core.llm_intent import interpret
 from app.core.models import Period, QuerySpec
 from app.core.service import ask
 from app.fallback import fallback
-
+from app.routers import ask as ask_route
+from app.schemas import Ask
+from app.sql import llm_sql as textsql
 
 DB = Path(__file__).resolve().parents[1] / 'data' / 'hr.db'
 

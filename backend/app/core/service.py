@@ -1,16 +1,18 @@
-from dataclasses import asdict
-from datetime import date
 import json
 import re
-from .models import QuerySpec,Period,Filters
-from .context import ContextManager
-from .llm_intent import interpret,apply_intent
-from .compiler import compile_sql
-from .executor import execute_readonly
-from .presentation import present
-from .insights import analyze,summarize
-from .diagnostics import LLMFailure, log_event
+from dataclasses import asdict
+from datetime import date
+
 from app.settings import REPORT_END, REPORT_START
+
+from .compiler import compile_sql
+from .context import ContextManager
+from .diagnostics import LLMFailure, log_event
+from .executor import execute_readonly
+from .insights import analyze, summarize
+from .llm_intent import apply_intent, interpret
+from .models import Filters, Period, QuerySpec
+from .presentation import present
 
 DEFAULT=QuerySpec(('headcount',),Period.year(REPORT_END.year),include_summary=True)
 

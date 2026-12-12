@@ -1,12 +1,14 @@
-from datetime import timedelta,date
 import calendar
-from .catalog import DATA_START,DATA_END,EVENTS
+from datetime import date, timedelta
+
+from .catalog import DATA_END, DATA_START, EVENTS
 from .models import QuerySpec
+
 
 def compile_sql(spec:QuerySpec):
     start=spec.period.start; end=min(spec.period.end_exclusive,DATA_END+timedelta(days=1))
     if start<DATA_START or start>=end: raise ValueError('Период вне доступных данных')
-    dims=spec.group_by; spatial=[d for d in dims if d not in ('month','year')]; temporal=[d for d in dims if d in ('month','year')]
+    dims=spec.group_by; temporal=[d for d in dims if d in ('month','year')]
     if len(temporal)>1: raise ValueError('Выберите месяц или год')
     params={'start':start.isoformat(),'end':end.isoformat()}
     clauses=[]

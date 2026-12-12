@@ -1,5 +1,7 @@
 from dataclasses import replace
-from .models import QuerySpec, Period, FILTERS
+
+from .models import FILTERS, Period, QuerySpec
+
 
 class ContextManager:
     def __init__(self, initial: QuerySpec, domains: dict[str,tuple[str,...]]):

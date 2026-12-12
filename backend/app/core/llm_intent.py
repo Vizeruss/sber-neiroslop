@@ -3,9 +3,18 @@ import json
 import re
 from dataclasses import asdict
 from datetime import date
-from .models import Period
-from .catalog import CATALOG, DATA_START, DATA_END, UNAVAILABLE_METRICS, explicit_metrics, requires_text_to_sql, unavailable_metric_message
+
+from .catalog import (
+    CATALOG,
+    DATA_END,
+    DATA_START,
+    UNAVAILABLE_METRICS,
+    explicit_metrics,
+    requires_text_to_sql,
+    unavailable_metric_message,
+)
 from .diagnostics import LLMFailure, call_llm, log_event
+from .models import Period
 
 SYSTEM = '''Ты интеллектуальный помощник HR-аналитики ЕВРАЗ. Понимай смысл, сокращения, опечатки, отрицания и контекст. Верни только JSON объект.
 mode: new, patch, undo, clarify, unsupported, conversation или free_sql. Для приветствия, благодарности и объяснения возможностей используй conversation с message. Для продолжения незавершённого запроса учитывай recent_messages. Не заменяй запрошенную метрику другой из-за отсутствия её в каталоге: направляй нестандартную метрику в free_sql, чтобы проверить схему.
@@ -27,7 +36,7 @@ def _is_sql_followup(question):
     ))
 
 def interpret(question, context, completion=None):
-    from .models import METRICS,DIMENSIONS,FORMATS
+    from .models import DIMENSIONS, FORMATS, METRICS
     if unavailable_metric_message(question):
         log_event('classification', mode='free_sql', reason='metric_requires_schema_check')
         return {'mode':'free_sql','operations':[]}

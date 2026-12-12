@@ -12,14 +12,14 @@ router = APIRouter()
 
 @router.post('/ask')
 def ask(body: Ask, response: Response):
-    from app.core.service import ask as run_ask
-    from app.core.executor import QueryRejected
     from app.core.diagnostics import (
         LLMFailure,
         begin_request,
         end_request,
         log_event,
     )
+    from app.core.executor import QueryRejected
+    from app.core.service import ask as run_ask
 
     request_id, token = begin_request()
     response.headers['X-Request-ID'] = request_id

@@ -1,8 +1,11 @@
-import unittest,json
-from unittest.mock import patch
+import json
+import unittest
 from pathlib import Path
-from app.core.service import ask,run,decode
+from unittest.mock import patch
+
+from app.core.service import ask, decode, run
 from app.sql.llm_sql import UnsafeQuery
+
 DB=Path(__file__).resolve().parents[1]/'data'/'hr.db'
 def mock(mode,ops): return lambda *_:json.dumps({'mode':mode,'operations':ops})
 class ServiceTest(unittest.TestCase):

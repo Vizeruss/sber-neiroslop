@@ -1,8 +1,11 @@
-import sqlite3, unittest
+import unittest
 from pathlib import Path
-from app.core.models import QuerySpec,Period,Filters
+
 from app.core.compiler import compile_sql
 from app.core.executor import execute_readonly
+from app.core.models import Filters, Period, QuerySpec
+
+
 class CompilerTests(unittest.TestCase):
  def run_query(self,metrics,filters=Filters(),group=(),year=2025,**kw):
   sql,p=compile_sql(QuerySpec(metrics,Period.year(year),filters,group,**kw))

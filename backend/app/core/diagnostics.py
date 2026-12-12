@@ -7,7 +7,6 @@ from uuid import uuid4
 
 import httpx
 
-
 _request_id = ContextVar('analytics_request_id', default='-')
 _logger = logging.getLogger('uvicorn.error')
 

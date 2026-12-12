@@ -1,7 +1,11 @@
-import unittest,json
-from app.core.models import QuerySpec,Period,Filters
+import json
+import unittest
+
 from app.core.context import ContextManager
-from app.core.llm_intent import interpret,parse,apply_intent
+from app.core.llm_intent import apply_intent, interpret
+from app.core.models import Filters, Period, QuerySpec
+
+
 class IntentTests(unittest.TestCase):
  def setUp(self):
   self.default=QuerySpec(('hires',),Period.year(2025))

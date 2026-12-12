@@ -1,6 +1,8 @@
 import unittest
-from app.core.models import QuerySpec,Period,Filters
+
 from app.core.context import ContextManager
+from app.core.models import Filters, Period, QuerySpec
+
 
 class ContextTests(unittest.TestCase):
     def setUp(self):
