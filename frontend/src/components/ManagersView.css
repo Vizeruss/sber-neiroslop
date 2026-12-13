@@ -1,0 +1,4 @@
+.manager-form{display:grid;gap:14px;max-width:640px}.manager-form h2,.manager-list-heading h2{margin:0}.manager-form label{display:grid;gap:6px;color:var(--ui-muted);font-size:14px}.manager-form input,.manager-form select,.manager-token{width:100%;border:1px solid var(--ui-border);background:var(--ui-surface);color:var(--ui-text);padding:11px;font:inherit;border-radius:4px}.manager-actions,.manager-list-heading{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.manager-list-heading{justify-content:space-between;margin-bottom:16px}.manager-status-active{color:#356b45;font-weight:600}.content-managers > section{display:grid;gap:16px}.manager-token{margin:12px 0}
+
+.profile-control select{max-width: min(320px, 42vw);text-overflow:ellipsis;}
+@media(max-width:700px){.profile-control select{max-width:160px}}
