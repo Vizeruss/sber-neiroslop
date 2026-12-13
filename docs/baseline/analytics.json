@@ -1,0 +1,14 @@
+{
+  "metric": "headcount",
+  "parameters": [
+    "2026-11-30"
+  ],
+  "period_end": "2026-11-30",
+  "rows": [
+    {
+      "total": 6354
+    }
+  ],
+  "sql": "SELECT SUM(h.hc) AS total FROM f_hc_month h JOIN v_org_path p ON p.ou_id=h.ou_id WHERE h.rep_dt=?",
+  "synthetic": true
+}

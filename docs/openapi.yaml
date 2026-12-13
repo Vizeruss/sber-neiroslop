@@ -1,0 +1,1622 @@
+openapi: 3.1.0
+
+info:
+  title: EVRAZ HR Analytics API
+  version: 1.0.0
+  summary: Целевой контракт HTTP API бэкенда HR-ассистента ЕВРАЗ
+  description: |
+    HTTP API серверной части HR-ассистента ЕВРАЗ: чат на естественном языке,
+    пересчёт показателей, обзор, аналитика, база кандидатов и голосовой ввод.
+
+    Документ — целевой контракт: по нему реализуется бэкенд, и он фиксирует,
+    что именно сервер обязан предоставлять клиенту. Внутреннее устройство
+    (семантический слой, LLM, SQL, хранение) контрактом не описывается.
+
+    Общие правила
+
+    - Все ответы — JSON в UTF-8. Ошибки — конверт `{"detail": "<текст>"}`;
+      ошибка валидации запроса — `422` с
+      `{"detail": [{"loc": [...], "msg": "...", "type": "..."}]}`.
+    - Действующие маршруты заданы без префикса; новая версия API живёт под
+      префиксом `/prod` (тег `prod`).
+    - Аутентификации и CORS нет: сервис рассчитан на локальный запуск.
+    - Основной API stateless: контекст диалога не хранится, история приходит в
+      теле запроса и считается недоверенными данными. SQL из истории повторно
+      не исполняется. Диалоги хранит только версия `/prod` — в SQLite, файл
+      переживает перезапуск приложения.
+    - Данные синтетические. Официальный период — 2022-01-01 … 2026-11-30,
+      последний закрытый месяц — ноябрь 2026. Текучесть — прокси
+      «добровольные увольнения / среднемесячная численность × 100».
+    - Лимиты: `/ask` — тело ≤ 1 000 000 байт, ≤ 60 запросов в минуту на
+      клиента; `/voice/transcribe` — тело ≤ 5 000 000 байт, та же частота;
+      сообщение в `/prod` — ≤ 10 вложений, каждое ≤ 5 000 000 байт и суммарно
+      ≤ 20 000 000 байт; SQL — ≤ 12 000 байт, таймаут 5 с, ≤ 1000 строк; в
+      данных подавляются группы меньше 5 сотрудников.
+    - Персональные данные (ФИО, табельный номер, e-mail, индивидуальный оклад)
+      и изменяющие запросы недоступны.
+
+servers:
+  - url: /
+    description: API на том же origin, что и клиент.
+
+tags:
+  - name: Сервис
+    description: Состояние сервиса и справочники.
+  - name: Ассистент
+    description: Вопрос на естественном языке, пересчёт показателя, голос.
+  - name: Дашборд
+    description: Обзор персонала и сводная аналитика.
+  - name: Кандидаты
+    description: Чтение внешней базы кандидатов.
+  - name: Голос
+    description: Распознавание короткой записи в текст вопроса.
+  - name: prod
+    description: |
+      Новая версия API под префиксом `/prod`: диалоги и их сообщения.
+      Существующие маршруты без префикса не меняются. Диалоги хранятся
+      в SQLite и сохраняются между запусками приложения.
+
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      tags: [Сервис]
+      summary: Состояние сервиса
+      description: |
+        Версия сервиса, наличие официальной БД, настроенность LLM и конец
+        отчётного периода. Не обращается к LLM и базе.
+      responses:
+        '200':
+          description: Сервис отвечает.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+              example:
+                status: ok
+                version: 1.0.0
+                database: true
+                llm_configured: false
+                report_end: '2026-11-30'
+
+  /meta:
+    get:
+      operationId: getMeta
+      tags: [Сервис]
+      summary: Справочники
+      description: |
+        Полные списки предприятий, подразделений, грейдов и отчётных лет из
+        хранилища. Значения `sites` и `departments` принимаются `/overview` и
+        `/analytics` без преобразования; клиент не хардкодит эти списки.
+      responses:
+        '200':
+          description: Справочники.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Meta'
+              example:
+                sites:
+                  - Сибирская угольная компания
+                  - Сибирский металлургический комбинат
+                  - Тагильский металлургический комбинат
+                  - Управляющая компания
+                  - Уральская ремонтная компания
+                  - Уральский горно-обогатительный комбинат
+                departments:
+                  - Прокатный цех
+                  - Конвертерный цех
+                  - Доменный цех
+                grades: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']
+                years: [2022, 2023, 2024, 2025, 2026]
+                report_start: '2022-01-01'
+                report_end: '2026-11-30'
+
+  /ask:
+    post:
+      operationId: askQuestion
+      tags: [Ассистент]
+      summary: Вопрос на естественном языке
+      description: |
+        Основной эндпоинт аналитики. Возвращает одно из двух:
+
+        - `ChatReport` — готовый показатель: таблица, график или текст,
+          методология и `metric_spec` для пересчёта;
+        - `TextAnswer` — уточняющий вопрос, отказ или короткое сообщение.
+
+        Сервер обязан отвечать отчётом на поддерживаемые вопросы о численности,
+        движении, грейдах, окладах, возрасте, текучести и вакансиях; спорные
+        формулировки — уточняющим вопросом, а не подменой метрики. Вопросы о
+        персональных данных, изменении базы и запросы вне доступных разрезов
+        отклоняются текстом. Если LLM недоступна, работает узкий резервный
+        режим: только однозначная численность, ответ приходит с
+        `mode_source = fallback`; иначе — сообщение о недоступности.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AskRequest'
+            example:
+              question: Численность по предприятиям за 2025 год
+              history: []
+      responses:
+        '200':
+          description: Отчёт или текстовый ответ.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/X-Request-ID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AskResponse'
+              examples:
+                report:
+                  summary: Показатель с таблицей и SQL
+                  value:
+                    chart_type: auto
+                    columns: [Предприятие, Численность]
+                    format: table
+                    mode: table
+                    mode_source: official
+                    methodology: >-
+                      Списочная численность на конец отчётного месяца;
+                      FTE — сумма ставок.
+                    metric_spec:
+                      metric: headcount
+                      years: [2025]
+                      sites: []
+                      group: true
+                    parameters: ['2025-12-31']
+                    rows:
+                      - [Сибирская угольная компания, 799]
+                      - [Сибирский металлургический комбинат, 2026]
+                    show_summary: true
+                    sql: >-
+                      SELECT p.ent_name, SUM(h.hc) FROM f_hc_month h
+                      JOIN v_org_path p ON p.ou_id=h.ou_id
+                      AND h.rep_dt BETWEEN p.dt_beg AND p.dt_end
+                      WHERE h.rep_dt = ? GROUP BY p.ent_ou_id
+                      HAVING SUM(h.hc) >= 5 ORDER BY p.ent_name
+                    synthetic: true
+                    text_summary: 'Получено строк: 6.'
+                    title: Кадровая аналитика · ЕВРАЗ · 2025-01-01 — 2025-12-31
+                answer:
+                  summary: Уточнение
+                  value:
+                    answer: >-
+                      Уточните, о каком подразделении идёт речь: в компании
+                      несколько подразделений с таким названием.
+        '413':
+          description: Тело запроса больше 1 000 000 байт.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: Тело запроса слишком велико
+        '422':
+          description: '`question` пустой или длиннее 2 000 символов, `history` длиннее 30 элементов.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '429':
+          description: Превышен лимит 60 запросов в минуту для клиента.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/Retry-After'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: Слишком много запросов, попробуйте позже
+        '503':
+          description: Непредвиденная ошибка исполнения аналитического запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: Не удалось выполнить аналитический запрос
+
+  /refresh:
+    post:
+      operationId: refreshReport
+      tags: [Ассистент]
+      summary: Пересчитать ранее полученный показатель
+      description: |
+        Повторный расчёт показателя: обновление карточки или дашборда.
+
+        1. Если `metric_spec.metric` — проверенная методика (`turnover`,
+           `salary`, `age`, `movement`, `share`) и годы/предприятия проходят
+           проверку, показатель пересчитывается по ней, `sql` не исполняется;
+           `mode_source = official_verified`.
+        2. Иначе `sql` исполняется в режиме read-only с проверкой доступа;
+           `mode_source = official` или `official_aggregate`.
+
+        Спецификация всегда перекомпилируется, а не исполняется как SQL.
+        Ответ — `ChatReport`. Невалидная спецификация или отклонённый SQL —
+        `422`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+            example:
+              sql: >-
+                SELECT SUM(h.hc) AS "Численность" FROM f_hc_month h
+                JOIN v_org_path p ON p.ou_id=h.ou_id WHERE h.rep_dt=?
+              metric_spec:
+                metric: headcount
+                years: [2026]
+                sites: []
+                group: false
+              parameters: ['2026-11-30']
+      responses:
+        '200':
+          description: Пересчитанный показатель в форме `ChatReport`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatReport'
+              example:
+                chart_type: bar
+                columns: [Предприятие, Добровольные увольнения, ССЧ, 'Текучесть, %']
+                format: table
+                mode: table
+                mode_source: official_verified
+                methodology: >-
+                  Добровольные увольнения / среднее месячных сумм
+                  численности × 100.
+                metric_spec:
+                  metric: turnover
+                  years: [2026]
+                  sites: []
+                  group: false
+                parameters: [['2026-01-01', '2026-11-30']]
+                rows:
+                  - [Итого, 814, 6301.73, 12.92]
+                show_summary: true
+                sql: >-
+                  WITH monthly AS (SELECT 'Итого' AS enterprise, h.rep_dt, ...
+                synthetic: true
+                text_summary: >-
+                  Период: 2026. Добровольные увольнения / среднее месячных
+                  сумм численности × 100.
+                title: Текучесть кадров · ЕВРАЗ · 2026
+        '422':
+          description: Спецификация не прошла проверку или SQL отклонён.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: SQL rejected
+
+  /voice/transcribe:
+    post:
+      operationId: transcribeVoice
+      tags: [Голос]
+      summary: Распознать голосовую запись в текст вопроса
+      description: |
+        Принимает короткую запись, распознаёт речь и возвращает готовый текст
+        вопроса для `POST /ask`. Сервер:
+
+        - принимает запись до 60 секунд и до 5 000 000 байт;
+        - распознаёт речь и очищает текст в промпт правилами, без повторного
+          обращения к модели (пробелы схлопываются, слова-заполнители «эээ»,
+          «эм», «ну», «вот», «типа», «короче» и подобные удаляются, регистр и
+          порядок слов сохраняются, вопросительное первое слово получает «?»);
+        - не сохраняет запись: файл живёт в памяти запроса, а загруженный во
+          внешнее хранилище файл удаляется сразу после ответа, в том числе при
+          ошибке;
+        - не исполняет SQL и не хранит состояние; аналитику выполняет `/ask`.
+
+        Пустая запись, тишина или пустой после очистки текст — `422`.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [audio]
+              properties:
+                audio:
+                  type: string
+                  format: binary
+                  description: Запись, непустая, ≤ 5 000 000 байт.
+                mime:
+                  type: string
+                  description: >-
+                    Фактический тип записи из клиента; если задан, приоритетнее
+                    `Content-Type` части. Допустимы `audio/webm`, `audio/ogg`,
+                    `audio/mp4`, `audio/mpeg`, `audio/wav`, `audio/x-wav`,
+                    `audio/opus`.
+                duration_ms:
+                  type: integer
+                  minimum: 0
+                  maximum: 60000
+                  default: 0
+                  description: Длительность записи по данным клиента.
+      responses:
+        '200':
+          description: Распознанный вопрос.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VoiceTranscription'
+              example:
+                question: Сколько сотрудников в прокатном цехе за 2025 год?
+                text: эээ сколько сотрудников в прокатном цехе за 2025 год
+        '413':
+          description: Тело больше 5 000 000 байт или `duration_ms` больше 60 000.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: Запись слишком длинная. Говорите не дольше минуты.
+        '415':
+          description: Тип записи не из списка допустимых.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: Этот формат записи не поддержан. Попробуйте другой браузер.
+        '422':
+          description: Файл пустой, речь не распознана или после очистки не осталось текста.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: Речь не распознана. Повторите или введите вопрос текстом.
+        '429':
+          description: Превышен лимит запросов на распознавание за минуту.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/Retry-After'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: Слишком много запросов, попробуйте позже
+        '503':
+          description: Распознавание не настроено или LLM недоступна.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                not_configured:
+                  value:
+                    detail: 'Голосовой ввод не настроен: нет доступа к GigaChat.'
+                unavailable:
+                  value:
+                    detail: Голос временно недоступен. Введите вопрос текстом.
+
+  /overview:
+    get:
+      operationId: getOverview
+      tags: [Дашборд]
+      summary: Обзор персонала
+      description: |
+        Тренд по месяцам, тоталы за период, структура по подразделениям и
+        грейдам, прокси-текучесть.
+
+        `rate = 100 × Σ добровольных увольнений / средняя месячная численность`.
+        Для 2026 года период обрезан 30 ноября.
+      parameters:
+        - name: year
+          in: query
+          required: false
+          description: Отчётный год; вне 2022…2026 — `400`.
+          schema:
+            type: integer
+            default: 2026
+            minimum: 2022
+            maximum: 2026
+        - name: site
+          in: query
+          required: false
+          description: Предприятие из `GET /meta`; пусто — все предприятия.
+          schema:
+            type: string
+            default: ''
+        - name: department
+          in: query
+          required: false
+          description: Подразделение из `GET /meta`; пусто — все подразделения.
+          schema:
+            type: string
+            default: ''
+      responses:
+        '200':
+          description: Обзор за год.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Overview'
+              example:
+                headcount: 6354
+                rate: 8.79
+                average: 6301.73
+                hire: 908
+                dismissal: 814
+                transfer: 387
+                period_end: '2026-11-30'
+                synthetic: true
+                trend:
+                  - {month: 1, headcount: 6277, hire: 83, dismissal: 70, transfer: 28}
+                  - {month: 2, headcount: 6272, hire: 70, dismissal: 75, transfer: 29}
+                groups:
+                  department:
+                    - [Прокатный цех, 591]
+                    - [Конвертерный цех, 591]
+                  grade:
+                    - [3, 1108]
+                    - [6, 1016]
+                deviations: []
+        '400':
+          description: Год вне 2022…2026.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: Unsupported year
+
+  /analytics:
+    get:
+      operationId: getAnalytics
+      tags: [Дашборд]
+      summary: Сводная аналитика за год по метрике и разрезу
+      description: |
+        Метрика, разрез и предприятие — только из белых списков; значения
+        передаются bind-параметрами, свободный SQL не принимается.
+
+        - `metric=headcount` — сумма численности на конец года;
+        - `metric=hire|dismissal|transfer` — события за год;
+        - `group` — разрез: `site`, `department`, `grade`.
+
+        Движение в разрезе грейдов недоступно — `400`.
+      parameters:
+        - name: metric
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [headcount, hire, dismissal, transfer]
+            default: headcount
+        - name: year
+          in: query
+          required: false
+          description: Отчётный год; вне 2022…2026 — `400`.
+          schema:
+            type: integer
+            default: 2026
+            minimum: 2022
+            maximum: 2026
+        - name: site
+          in: query
+          required: false
+          description: Точное `ent_name` из `GET /meta`; пусто — все предприятия.
+          schema:
+            type: string
+            default: ''
+        - name: group
+          in: query
+          required: false
+          description: Разрез; не задан — одна строка `total`.
+          schema:
+            type: string
+            enum: [site, department, grade]
+      responses:
+        '200':
+          description: Строки агрегата.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Analytics'
+              examples:
+                total:
+                  summary: Итог без разреза
+                  value:
+                    metric: headcount
+                    period_end: '2026-11-30'
+                    rows:
+                      - {total: 6354}
+                    sql: >-
+                      SELECT SUM(h.hc) AS total FROM f_hc_month h
+                      JOIN v_org_path p ON p.ou_id=h.ou_id WHERE h.rep_dt=?
+                    parameters: ['2026-11-30']
+                    synthetic: true
+                by_site:
+                  summary: Численность по предприятиям
+                  value:
+                    metric: headcount
+                    period_end: '2026-11-30'
+                    rows:
+                      - {site: Управляющая компания, total: 256}
+                    sql: >-
+                      SELECT p.ent_name AS site, SUM(h.hc) AS total
+                      FROM f_hc_month h JOIN v_org_path p ON p.ou_id=h.ou_id
+                      WHERE h.rep_dt=? GROUP BY p.ent_name ORDER BY p.ent_name
+                    parameters: ['2026-11-30']
+                    synthetic: true
+        '400':
+          description: Неподдерживаемый год, метрика, разрез или сочетание.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                year:
+                  value: {detail: Unsupported year}
+                group:
+                  value: {detail: Unsupported group}
+                metric:
+                  value: {detail: Unsupported metric}
+                grade_movement:
+                  value: {detail: Movement by grade unavailable}
+
+  /candidates/connect:
+    post:
+      operationId: connectCandidates
+      tags: [Кандидаты]
+      summary: Прочитать кандидатов из PostgreSQL
+      description: |
+        Клиент указывает таблицу и четыре колонки: ID, имя, текущую должность и
+        подходящую должность. Сервер читает только эти поля, сортирует по имени
+        и ограничивает выборку `limit`.
+
+        Ссылка на базу с паролем не логируется и не сохраняется. Если драйвер
+        PostgreSQL недоступен — `503`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CandidateConnection'
+            example:
+              database_url: postgresql://user:password@localhost:5432/candidates
+              schema: public
+              table: candidates
+              id_column: id
+              name_column: full_name
+              position_column: current_position
+              fit_column: fit_position
+              limit: 500
+      responses:
+        '200':
+          description: Кандидаты и группировка по подходящей должности.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Candidates'
+        '422':
+          description: Ссылка не PostgreSQL или указанные поля не читаются.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: Use a PostgreSQL URL such as postgresql://user:password@host/database
+        '502':
+          description: Внешняя база недоступна.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: Не удалось подключиться к базе пользователей
+        '503':
+          description: Драйвер PostgreSQL не установлен.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: Установите psycopg для подключения PostgreSQL
+
+  /candidates/upload:
+    post:
+      operationId: uploadCandidates
+      tags: [Кандидаты]
+      summary: Прочитать кандидатов из SQLite-файла
+      description: |
+        Файл `.db` / `.sqlite` / `.sqlite3` до 50 МБ. Сервер читает четыре
+        указанных поля, ограничивает выборку `limit` и не сохраняет файл после
+        ответа.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+                - table
+                - id_column
+                - name_column
+                - position_column
+                - fit_column
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: SQLite-файл `.db`, `.sqlite` или `.sqlite3`, ≤ 50 МБ.
+                table:
+                  type: string
+                  minLength: 1
+                  maxLength: 255
+                id_column:
+                  type: string
+                  minLength: 1
+                  maxLength: 255
+                name_column:
+                  type: string
+                  minLength: 1
+                  maxLength: 255
+                position_column:
+                  type: string
+                  minLength: 1
+                  maxLength: 255
+                fit_column:
+                  type: string
+                  minLength: 1
+                  maxLength: 255
+                limit:
+                  type: integer
+                  minimum: 1
+                  maximum: 500
+                  default: 500
+      responses:
+        '200':
+          description: Кандидаты и группировка по подходящей должности.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Candidates'
+        '413':
+          description: Файл больше 50 МБ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: SQLite-файл больше 50 МБ
+        '422':
+          description: Неподходящее расширение, `limit` вне 1…500 или файл не читается.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                extension:
+                  value: {detail: 'Выберите SQLite-файл .db, .sqlite или .sqlite3'}
+                limit:
+                  value: {detail: Limit must be between 1 and 500}
+                unreadable:
+                  value: {detail: Не удалось прочитать SQLite-файл или указанные поля}
+
+  /prod/dialogs:
+    get:
+      operationId: listDialogs
+      tags: [prod]
+      summary: Список диалогов
+      description: |
+        Все диалоги по убыванию `updated_at`. Элемент списка — паспорт
+        диалога без сообщений; сами сообщения отдаёт
+        `GET /prod/dialog/{dialog_id}`. Пагинации нет.
+      responses:
+        '200':
+          description: Диалоги.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Dialog'
+              example:
+                - id: 3f2b6c1e-9a4d-4f7e-8b2a-1c5d9e0f4a3b
+                  title: Численность по предприятиям
+                  created_at: '2026-12-12T18:40:11+05:00'
+                  updated_at: '2026-12-12T19:02:47+05:00'
+    post:
+      operationId: createDialog
+      tags: [prod]
+      summary: Создать диалог
+      description: |
+        Создаёт пустой диалог с серверным UUID версии 4 и текущими
+        `created_at`/`updated_at`. Сообщения добавляет
+        `POST /prod/dialog/{dialog_id}/messages`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DialogCreate'
+            example:
+              title: Численность по предприятиям
+      responses:
+        '201':
+          description: Диалог создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dialog'
+        '422':
+          description: Пустой или слишком длинный `title`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+  /prod/dialog/{dialog_id}:
+    parameters:
+      - name: dialog_id
+        in: path
+        required: true
+        description: Идентификатор диалога — UUID версии 4.
+        schema:
+          type: string
+          format: uuid
+          pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+    get:
+      operationId: getDialog
+      tags: [prod]
+      summary: Сообщения диалога
+      description: |
+        Диалог отдаётся массивом сообщений, отсортированных по `sort` по
+        возрастанию. `type` различает вопрос пользователя и ответ агента,
+        `attachments` — вложения сообщения (может быть пустым), `status` —
+        `pending`, пока вопрос ждёт обработки, и `processed`, когда ответ уже
+        дописан.
+      responses:
+        '200':
+          description: Сообщения диалога.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DialogMessage'
+              example:
+                - sort: 1
+                  type: user
+                  message: Численность по предприятиям за 2025 год
+                  attachments: []
+                  status: processed
+                - sort: 2
+                  type: agent
+                  message: Получено строк 6.
+                  attachments:
+                    - id: att-1
+                      name: headcount-2025.csv
+                      mime: text/csv
+                  status: processed
+        '404':
+          description: Диалог не найден.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: Диалог не найден
+        '422':
+          description: '`dialog_id` не UUID версии 4.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+    delete:
+      operationId: deleteDialog
+      tags: [prod]
+      summary: Удалить диалог
+      description: |
+        Удаляет диалог вместе с его сообщениями. Отчёты и закреплённые
+        показатели клиента не затрагиваются.
+      responses:
+        '204':
+          description: Диалог удалён.
+        '404':
+          description: Диалог не найден.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: Диалог не найден
+        '422':
+          description: '`dialog_id` не UUID версии 4.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+  /prod/dialog/{dialog_id}/messages:
+    post:
+      operationId: addDialogMessage
+      tags: [prod]
+      summary: Отправить новое сообщение
+      description: |
+        Дописывает сообщение в конец диалога с `sort` на единицу больше
+        последнего и обновляет `updated_at` диалога. Тело запроса —
+        `multipart/form-data`, поэтому в одном запросе уходят и текст, и
+        файлы: сервер сохраняет вложения и отдаёт их вместе с сообщением в
+        `GET /prod/dialog/{dialog_id}`.
+
+        Текстовое сообщение пользователя (`type: user` и непустой `message`)
+        сохраняется со `status: pending` и ставится в очередь GigaChat; запрос
+        отвечает `201` сразу, не дожидаясь обработки. После обработки сервер
+        переводит вопрос в `processed` и дописывает в конец диалога сообщение
+        агента с ответом — тоже `processed`. Клиент узнаёт результат, повторяя
+        `GET /prod/dialog/{dialog_id}`.
+
+        Сообщение с `type: agent` и сообщение без текста (только вложения)
+        сохраняются сразу со `status: processed` и не обрабатываются. Ошибки
+        запроса и отклонённые вложения не сохраняются. Если GigaChat недоступен,
+        используется резервный режим, а при непредвиденной ошибке в диалог
+        дописывается сообщение агента с извинением; статус вопроса в обоих
+        случаях — `processed`.
+      parameters:
+        - name: dialog_id
+          in: path
+          required: true
+          description: Идентификатор диалога — UUID версии 4.
+          schema:
+            type: string
+            format: uuid
+            pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/DialogMessageCreate'
+      responses:
+        '201':
+          description: |
+            Сообщение сохранено вместе с вложениями; текстовый вопрос
+            пользователя поставлен в очередь обработки (`status: pending`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DialogMessage'
+              example:
+                sort: 3
+                type: user
+                message: Численность по предприятиям за 2025 год, сверь с файлом
+                attachments:
+                  - id: 1c0a7f4e-5b2d-4a90-9f13-6d2b8e7c1a55
+                    name: headcount-2025.xlsx
+                    mime: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+                status: pending
+        '404':
+          description: Диалог не найден.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                detail: Диалог не найден
+        '413':
+          description: Вложений больше 10, файл больше 5 000 000 байт или сумма вложений больше 20 000 000 байт.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                file:
+                  value: {detail: Вложение больше 5 МБ}
+                total:
+                  value: {detail: Суммарный размер вложений больше 20 МБ}
+        '422':
+          description: '`dialog_id` не UUID версии 4, `type` вне `user`/`agent`, `message` длиннее 20 000 символов или пусты одновременно `message` и `attachments`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+components:
+  headers:
+    X-Request-ID:
+      description: Идентификатор запроса для диагностики.
+      schema:
+        type: string
+        pattern: '^[0-9a-f]{32}$'
+    Retry-After:
+      description: Через сколько секунд можно повторить запрос.
+      schema:
+        type: integer
+        minimum: 1
+
+  schemas:
+    Error:
+      type: object
+      required: [detail]
+      properties:
+        detail:
+          type: string
+          description: Сообщение об ошибке для пользователя.
+
+    ValidationError:
+      type: object
+      required: [detail]
+      properties:
+        detail:
+          type: array
+          items:
+            type: object
+            required: [loc, msg, type]
+            properties:
+              loc:
+                type: array
+                description: Путь до невалидного поля.
+                items:
+                  type: [string, integer]
+              msg:
+                type: string
+              type:
+                type: string
+              input: {}
+              ctx:
+                type: object
+                additionalProperties: true
+
+    ParameterValue:
+      description: |
+        Значение bind-параметра SQL. Проверенные методики при нескольких годах
+        возвращают вложенные списки (по одному на год).
+      oneOf:
+        - type: string
+        - type: number
+        - type: boolean
+        - type: 'null'
+        - type: array
+          items:
+            type: [string, number]
+
+    ReportRow:
+      type: array
+      description: Строка таблицы; значения скалярные, пустая ячейка — `null`.
+      items:
+        oneOf:
+          - type: string
+          - type: number
+          - type: boolean
+          - type: 'null'
+
+    Period:
+      type: object
+      description: Период, распознанный в вопросе.
+      additionalProperties: true
+      properties:
+        start:
+          type: string
+          format: date
+        end_exclusive:
+          type: string
+          format: date
+        kind:
+          type: string
+          description: '`year`, `quarter`, `month`, `range`, `default_snapshot` и т. п.'
+        years:
+          type: array
+          items:
+            type: integer
+        explicit:
+          type: boolean
+          description: Задан ли период пользователем явно.
+
+    MetricSpec:
+      description: |
+        Сериализованное намерение показателя — источник истины для `/refresh`.
+        Проверенные методики присылают короткий словарь
+        `{metric, years, sites, group}`; остальные — полную структуру.
+        Лишние поля допускаются: спецификация расширяемая.
+      type: object
+      additionalProperties: true
+      properties:
+        metric:
+          type: string
+          description: 'Главная метрика, например `headcount`, `turnover`, `salary`.'
+        metrics:
+          type: array
+          items:
+            type: string
+        years:
+          type: array
+          items:
+            type: integer
+        sites:
+          type: array
+          items:
+            type: string
+            description: Точные `ent_name` из `GET /meta`.
+        group:
+          type: boolean
+          description: Нужен ли разрез по предприятиям.
+        groups:
+          type: array
+          items:
+            type: string
+        format:
+          type: string
+          description: 'Запрошенный формат: `auto`, `text`, `table`, `chart`.'
+        comparison:
+          type: boolean
+        followup:
+          type: boolean
+        supported:
+          type: boolean
+        requires_period:
+          type: boolean
+        custom_window:
+          type: boolean
+        period:
+          $ref: '#/components/schemas/Period'
+        entities:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        question:
+          type: string
+        limit:
+          type: [integer, 'null']
+        age_threshold:
+          type: [integer, 'null']
+        sex_filter:
+          type: [string, 'null']
+        organizational_type:
+          type: [string, 'null']
+        clarification:
+          type: [string, 'null']
+        category_codes:
+          type: array
+          items:
+            type: [string, integer]
+        education_codes:
+          type: array
+          items:
+            type: [string, integer]
+        grade_codes:
+          type: array
+          items:
+            type: [string, integer]
+        result_columns:
+          type: array
+          items:
+            type: string
+
+    ChatReport:
+      type: object
+      description: |
+        Готовый показатель: данные, SQL, методология и спецификация для
+        пересчёта. `format` и `mode` всегда совпадают.
+      additionalProperties: false
+      required:
+        - columns
+        - rows
+        - sql
+        - parameters
+        - title
+        - format
+        - mode
+        - text_summary
+        - show_summary
+        - mode_source
+        - chart_type
+        - methodology
+        - synthetic
+      properties:
+        columns:
+          type: array
+          items:
+            type: string
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReportRow'
+        sql:
+          type: string
+          description: Исполненный SQL с `?`-параметрами (для нескольких лет — через `;\n`).
+        parameters:
+          type: array
+          items:
+            $ref: '#/components/schemas/ParameterValue'
+        title:
+          type: string
+        format:
+          type: string
+          enum: [text, table, chart]
+        mode:
+          type: string
+          enum: [text, table, chart]
+        chart_type:
+          type: string
+          enum: [auto, bar, line, pie, horizontal_bar]
+        text_summary:
+          type: string
+          description: Короткая сводка для карточки.
+        show_summary:
+          type: boolean
+        mode_source:
+          type: string
+          enum: [official, official_aggregate, official_verified, fallback]
+          description: |
+            `official` — проверенный план или Text-to-SQL; `official_aggregate` —
+            безопасный агрегат; `official_verified` — проверенная методика
+            `/refresh`; `fallback` — резервный режим без LLM.
+        methodology:
+          type: string
+        metric_spec:
+          $ref: '#/components/schemas/MetricSpec'
+        requested_format:
+          type: string
+          description: Формат, явно запрошенный пользователем, если он отличался от `auto`.
+        synthetic:
+          type: boolean
+
+    TextAnswer:
+      type: object
+      description: Текстовый ответ, уточняющий вопрос или отказ.
+      additionalProperties: false
+      required: [answer]
+      properties:
+        answer:
+          type: string
+          minLength: 1
+        mode_source:
+          type: string
+          enum: [fallback]
+          description: Присутствует только в резервном режиме.
+
+    AskRequest:
+      type: object
+      required: [question]
+      properties:
+        question:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        history:
+          type: array
+          maxItems: 30
+          default: []
+          description: |
+            Предыдущие сообщения диалога — JSON-строки вида
+            `{"question": ..., "answer": ..., "sql": ..., "parameters": ...,
+            "title": ..., "format": ..., "metric_spec": ...}`.
+            Сервер разбирает последние 12, сохраняет только безопасные поля и
+            не исполняет SQL из истории повторно.
+          items:
+            type: string
+
+    AskResponse:
+      oneOf:
+        - $ref: '#/components/schemas/TextAnswer'
+        - $ref: '#/components/schemas/ChatReport'
+
+    RefreshRequest:
+      type: object
+      required: [sql]
+      properties:
+        sql:
+          type: string
+          minLength: 1
+          maxLength: 12000
+          description: SQL показателя; исполняется только read-only с проверкой доступа.
+        metric_spec:
+          description: |
+            Спецификация показателя. Если метрика входит в проверенные
+            методики, пересчёт идёт по ней, а `sql` не исполняется.
+          oneOf:
+            - $ref: '#/components/schemas/MetricSpec'
+            - type: 'null'
+        parameters:
+          type: array
+          maxItems: 100
+          default: []
+          items:
+            $ref: '#/components/schemas/ParameterValue'
+
+    VoiceTranscription:
+      type: object
+      additionalProperties: false
+      required: [question, text]
+      properties:
+        question:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: Очищенный текст вопроса для `POST /ask`.
+        text:
+          type: string
+          maxLength: 2000
+          description: Расшифровка от модели без очистки; для отладки.
+
+    Health:
+      type: object
+      additionalProperties: false
+      required: [status, version, database, llm_configured, report_end]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        version:
+          type: string
+        database:
+          type: boolean
+          description: Найден ли файл официальной БД.
+        llm_configured:
+          type: boolean
+          description: Настроены ли ключ и сертификат LLM (без сетевой проверки).
+        report_end:
+          type: string
+          format: date
+
+    Meta:
+      type: object
+      additionalProperties: false
+      required: [sites, departments, grades, years, report_start, report_end]
+      properties:
+        sites:
+          type: array
+          items:
+            type: string
+        departments:
+          type: array
+          items:
+            type: string
+        grades:
+          type: array
+          description: Коды грейдов строками, как в справочнике.
+          items:
+            type: string
+        years:
+          type: array
+          items:
+            type: integer
+        report_start:
+          type: string
+          format: date
+        report_end:
+          type: string
+          format: date
+
+    TrendPoint:
+      type: object
+      additionalProperties: false
+      required: [month, headcount, hire, dismissal, transfer]
+      properties:
+        month:
+          type: integer
+          minimum: 1
+          maximum: 12
+        headcount:
+          type: integer
+        hire:
+          type: integer
+        dismissal:
+          type: integer
+        transfer:
+          type: integer
+
+    Deviation:
+      type: object
+      description: |
+        Отклонение подразделения по увольнениям: превышение коэффициента
+        увольнений над общим. Список может быть пустым.
+      additionalProperties: true
+      properties:
+        department:
+          type: string
+        gap:
+          type: number
+          description: Превышение, п. п.
+
+    Overview:
+      type: object
+      additionalProperties: false
+      required:
+        - headcount
+        - rate
+        - average
+        - hire
+        - dismissal
+        - transfer
+        - trend
+        - groups
+        - deviations
+        - period_end
+        - synthetic
+      properties:
+        headcount:
+          type: integer
+          description: Списочная численность на конец периода.
+        rate:
+          type: number
+          description: Прокси-текучесть, %.
+        average:
+          type: number
+          description: Средняя месячная численность.
+        hire:
+          type: integer
+        dismissal:
+          type: integer
+        transfer:
+          type: integer
+        trend:
+          type: array
+          items:
+            $ref: '#/components/schemas/TrendPoint'
+        groups:
+          type: object
+          additionalProperties: false
+          required: [department, grade]
+          properties:
+            department:
+              type: array
+              description: Пары «подразделение, численность» по убыванию численности.
+              items:
+                type: array
+                prefixItems:
+                  - type: string
+                  - type: integer
+                minItems: 2
+                maxItems: 2
+            grade:
+              type: array
+              description: Пары «грейд, численность» по убыванию численности.
+              items:
+                type: array
+                prefixItems:
+                  - type: integer
+                  - type: integer
+                minItems: 2
+                maxItems: 2
+        deviations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Deviation'
+        period_end:
+          type: string
+          format: date
+        synthetic:
+          type: boolean
+
+    AnalyticsRow:
+      type: object
+      description: Агрегат; ключ разреза (если он запрошен) и `total`.
+      additionalProperties: false
+      required: [total]
+      properties:
+        total:
+          type: integer
+        site:
+          type: string
+        department:
+          type: string
+        grade:
+          type: integer
+
+    Analytics:
+      type: object
+      additionalProperties: false
+      required: [metric, period_end, rows, sql, parameters, synthetic]
+      properties:
+        metric:
+          type: string
+          enum: [headcount, hire, dismissal, transfer]
+        period_end:
+          type: string
+          format: date
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnalyticsRow'
+        sql:
+          type: string
+        parameters:
+          type: array
+          items:
+            $ref: '#/components/schemas/ParameterValue'
+        synthetic:
+          type: boolean
+
+    CandidateConnection:
+      type: object
+      required:
+        - database_url
+        - table
+        - id_column
+        - name_column
+        - position_column
+        - fit_column
+      properties:
+        database_url:
+          type: string
+          minLength: 1
+          maxLength: 4096
+          description: Только `postgresql://` или `postgres://`; пароль не логируется.
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 255
+          default: public
+        table:
+          type: string
+          minLength: 1
+          maxLength: 255
+        id_column:
+          type: string
+          minLength: 1
+          maxLength: 255
+        name_column:
+          type: string
+          minLength: 1
+          maxLength: 255
+        position_column:
+          type: string
+          minLength: 1
+          maxLength: 255
+        fit_column:
+          type: string
+          minLength: 1
+          maxLength: 255
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 500
+          default: 500
+
+    CandidateUser:
+      type: object
+      additionalProperties: false
+      required: [id, name, position, fit_position]
+      properties:
+        id:
+          type: [string, integer]
+        name:
+          type: string
+        position:
+          type: string
+        fit_position:
+          type: string
+
+    CandidateGroup:
+      type: object
+      additionalProperties: false
+      required: [position, users]
+      properties:
+        position:
+          type: string
+        users:
+          type: array
+          items:
+            $ref: '#/components/schemas/CandidateUser'
+
+    Candidates:
+      type: object
+      additionalProperties: false
+      required: [users, groups]
+      properties:
+        users:
+          type: array
+          items:
+            $ref: '#/components/schemas/CandidateUser'
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/CandidateGroup'
+
+    Dialog:
+      type: object
+      additionalProperties: false
+      required: [id, title, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+          pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+          description: UUID версии 4.
+        title:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    DialogMessage:
+      type: object
+      additionalProperties: false
+      required: [sort, type, message, attachments, status]
+      properties:
+        sort:
+          type: integer
+          minimum: 0
+          description: Порядок сообщения в диалоге; сервер сортирует по возрастанию.
+        type:
+          type: string
+          enum: [user, agent]
+          description: '`user` — вопрос пользователя, `agent` — ответ агента.'
+        message:
+          type: string
+        attachments:
+          type: array
+          items:
+            $ref: '#/components/schemas/Attachment'
+        status:
+          type: string
+          enum: [pending, processed]
+          description: |
+            `pending` — вопрос сохранён и ждёт обработки агентом; `processed` —
+            ответ агента уже дописан или обработка не требовалась.
+
+    DialogCreate:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          default: Новый диалог
+          description: Название диалога.
+
+    DialogMessageCreate:
+      type: object
+      additionalProperties: false
+      description: |
+        Поля `multipart/form-data` отправки сообщения. Нужен хотя бы текст или
+        одно вложение: сообщение из одних вложений допустимо.
+      properties:
+        type:
+          type: string
+          enum: [user, agent]
+          default: user
+          description: '`user` — вопрос пользователя, `agent` — ответ агента.'
+        message:
+          type: string
+          maxLength: 20000
+          default: ''
+          description: Текст сообщения; пусто допустимо только при вложениях.
+        attachments:
+          type: array
+          maxItems: 10
+          items:
+            type: string
+            format: binary
+          description: |
+            Файлы сообщения, каждый ≤ 5 000 000 байт и суммарно
+            ≤ 20 000 000 байт. Сервер сохраняет их и отдаёт в
+            `GET /prod/dialog/{dialog_id}`.
+
+    Attachment:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        mime:
+          type: string
+          description: MIME-тип вложения.
+        url:
+          type: string
+          description: |
+            Ссылка на скачивание файла. В `/prod` пока не заполняется: файл
+            хранится на сервере вместе с сообщением, отдельного маршрута
+            скачивания нет.
