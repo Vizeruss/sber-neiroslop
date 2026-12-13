@@ -13,7 +13,13 @@
  * Windows-обёртка для двойного клика — start.bat в корне репозитория.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import net from "node:net";
 import path from "node:path";
@@ -145,15 +151,23 @@ function findBasePython() {
 }
 
 function ensurePython() {
-  if (existsSync(venvPython)) {
-    const version = pythonVersion(venvPython);
+  if (existsSync(venvDir)) {
+    const version = existsSync(venvPython)
+      ? pythonVersion(venvPython)
+      : null;
     if (version && supported(version)) {
       return venvPython;
     }
-    fail(
-      "виртуальное окружение .venv повреждено или использует старый Python. " +
-        "Удалите папку .venv и запустите скрипт снова."
-    );
+
+    console.log("Виртуальное окружение .venv повреждено — пересоздаю…");
+    try {
+      rmSync(venvDir, { recursive: true, force: true });
+    } catch (error) {
+      fail(`не удалось удалить поврежденное .venv: ${error.message}`);
+    }
+    if (existsSync(venvDir)) {
+      fail("не удалось удалить поврежденное .venv. Проверьте права доступа.");
+    }
   }
 
   const base = findBasePython();

@@ -1,0 +1,9 @@
+{
+  "name": "evraz-develop-final-v2",
+  "private": true,
+  "scripts": {
+    "dev": "npm --prefix EVRAZ_Develop_Final_v2 run dev --",
+    "start": "cmd.exe /d /s /c start.bat",
+    "postinstall": "npm --prefix EVRAZ_Develop_Final_v2 install"
+  }
+}

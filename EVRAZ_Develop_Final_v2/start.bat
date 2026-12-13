@@ -8,6 +8,12 @@ if errorlevel 1 (
   exit /b 1
 )
 set "PYTHONUTF8=1"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "scripts\configure-gigachat.ps1"
+if errorlevel 1 (
+  echo GigaChat setup failed.
+  pause
+  exit /b 1
+)
 node "scripts\dev.mjs" %*
 set "EXIT_CODE=%ERRORLEVEL%"
 if "%EXIT_CODE%"=="0" exit /b 0
