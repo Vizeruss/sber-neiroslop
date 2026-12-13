@@ -1,0 +1,6 @@
+1. Если обновляете рабочую копию, остановите сервер Ctrl+C и распакуйте патч поверх корня.
+2. Для новой копии: скопируйте backend/.env.example в backend/.env и вставьте свой ключ GIGACHAT_CREDENTIALS.
+3. Сертификат: backend/certs/russian_trusted_root_ca_pem.crt.
+4. Запуск: node scripts/dev.mjs --no-browser или start.bat.
+5. Откройте http://127.0.0.1:5173/.
+Не публикуйте backend/.env с ключом.

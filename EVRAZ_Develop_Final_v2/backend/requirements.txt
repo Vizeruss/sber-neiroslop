@@ -1,0 +1,9 @@
+fastapi>=0.115,<1
+uvicorn>=0.30,<1
+gigachat>=0.1.39,<1
+python-dotenv>=1.2,<2
+httpx>=0.27,<1
+psycopg[binary]>=3.2,<4
+python-multipart>=0.0.20,<1
+
+websockets>=12,<16
