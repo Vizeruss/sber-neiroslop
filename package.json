@@ -1,0 +1,16 @@
+{
+  "name": "evraz-hr-analytics",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Монорепозиторий: FastAPI-бэкенд в backend/, React-фронтенд в frontend/",
+  "workspaces": [
+    "frontend"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.mjs --no-browser",
+    "build": "npm --workspace frontend run build",
+    "test": "node scripts/test.mjs",
+    "test:integration": "node scripts/test-integration.mjs",
+    "db:build": "node scripts/db-build.mjs"
+  }
+}

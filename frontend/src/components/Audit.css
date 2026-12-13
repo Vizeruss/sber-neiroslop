@@ -1,0 +1,5 @@
+.audit-filters,.audit-pagination{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:0 0 14px}
+.audit-filters label{display:grid;gap:5px;font-size:13px;color:var(--ui-muted)}
+.audit-filters select{border:1px solid var(--ui-border);background:var(--ui-surface);color:var(--ui-text);padding:8px;min-width:180px;border-radius:4px}
+.audit-pagination{margin:14px 0 0;justify-content:flex-end}
+.audit-sql{white-space:pre-wrap;overflow-wrap:anywhere;max-width:480px;padding:8px;background:var(--ui-surface-muted);border:1px solid var(--ui-border);font-size:12px}
