@@ -444,6 +444,7 @@ export function ReportCard({
   onRefresh,
   onMove,
   onFavorite,
+  showSource = false,
 }) {
   const mode = ["text", "chart", "table"].includes(report.mode)
     ? report.mode
@@ -455,7 +456,7 @@ export function ReportCard({
           <div>
             <h2 className="report-card__title">{report.title}</h2>
             <div className="report-card__meta">
-              <Badge tone={sourceTone(report)}>{sourceLabel(report)}</Badge>
+              {showSource && <Badge tone={sourceTone(report)}>{sourceLabel(report)}</Badge>}
               {report.cache_hit && <Badge tone="neutral">Из кэша</Badge>}
               {report.latency_seconds != null && <span>{report.latency_seconds.toFixed(2)} с · LLM: {report.model_calls}</span>}
               {report.refreshed && (
@@ -551,20 +552,22 @@ export function ReportCard({
             CSV
           </Button>
         </div>
-        <details className="report-card__details">
-          <summary>SQL и источник</summary>
-          <pre>{report.sql}</pre>
-          {report.parameters && Object.keys(report.parameters).length > 0 && (
-            <div>{JSON.stringify(report.parameters)}</div>
-          )}
-          {report.presentation?.warnings?.map((warning, index) => (
-            <p className="muted" key={index}>
-              {warning}
-            </p>
-          ))}
-          {report.methodology && <p>{report.methodology}</p>}
-          <p>Синтетическая SQLite БД · {sourceLabel(report)}</p>
-        </details>
+        {showSource && (
+          <details className="report-card__details">
+            <summary>SQL и источник</summary>
+            <pre>{report.sql}</pre>
+            {report.parameters && Object.keys(report.parameters).length > 0 && (
+              <div>{JSON.stringify(report.parameters)}</div>
+            )}
+            {report.presentation?.warnings?.map((warning, index) => (
+              <p className="muted" key={index}>
+                {warning}
+              </p>
+            ))}
+            {report.methodology && <p>{report.methodology}</p>}
+            <p>Синтетическая SQLite БД · {sourceLabel(report)}</p>
+          </details>
+        )}
       </CardBody>
     </Card>
   );

@@ -6,11 +6,11 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 profile = ContextVar('profile', default='hr_director')
 POLICY_VERSION = 'evraz-k5-v4'
-ROLES = ('hr_director', 'manager')
+ROLES = ('hr_director', 'manager', 'admin')
 TYPES = {'REPAIR','SERV','PROD','LOG','ADM','CORP'}
 
 def scope():
-    if profile.get() == 'hr_director': return 'ALL'
+    if profile.get() in ('hr_director', 'admin'): return 'ALL'
     value = os.getenv('MANAGER_DIRECTION', 'REPAIR').upper()
     if value not in TYPES: raise ValueError('Invalid MANAGER_DIRECTION')
     return value

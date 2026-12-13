@@ -53,6 +53,9 @@ def record(question, handler, history=()):
         tariff=configured_tariff()
         cost=0.0 if not item['calls'] else tokens*tariff/1000 if tariff is not None and tokens is not None else None
         response.update(usage_id=ident,latency_seconds=round(elapsed,4),model_calls=item['calls'],tokens=tokens,cost_rub=cost)
+        if profile.get() != 'admin':
+            for field in ('sql','parameters','methodology','mode_source'):
+                response.pop(field,None)
         with db() as c:
             c.execute('INSERT INTO events(id,stamp,role,scope,topic,latency,hit,calls,tokens,cost,success,reason,correct) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',(ident,time.time(),profile.get(),scope(),item['topic'],elapsed,item['hit'],item['calls'],tokens,cost,int(success),item['reason'] or (None if success else 'clarification_or_refusal'),None))
             if success:

@@ -109,7 +109,7 @@ export function Sidebar({
             ))}
           </div>
         </div>
-        <div className="sidebar__footer">{role==="manager"?"Руководитель направления":"HR-директор"} · Рабочая область</div>
+        <div className="sidebar__footer">{role==="manager"?"Руководитель направления":role==="admin"?"Администратор":"HR-директор"} · Рабочая область</div>
       </aside>
     </>
   );

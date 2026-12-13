@@ -20,11 +20,14 @@ class ContextFollowupTests(unittest.TestCase):
                   patch.dict(os.environ, {'GIGACHAT_CREDENTIALS':'','GIGACHAT_AUTH_KEY':'','EVRAZ_REQUIRE_AUTH':'0','MANAGER_DIRECTION':'REPAIR','RATE_LIMIT_PER_MINUTE':'1000'})):
             p.start(); self.addCleanup(p.stop)
         self.client = TestClient(create_app()); self.addCleanup(self.client.close)
+        self.admin={'X-Evraz-Profile':'admin'}
 
     def dialog(self, headers=None):
+        if headers is None:headers=self.admin
         return self.client.post('/prod/dialogs', json={'title':'Context'}, headers=headers).json()['id']
 
     def ask(self, question, dialog, headers=None):
+        if headers is None:headers=self.admin
         r = self.client.post('/ask', json={'question':question,'dialog_id':dialog}, headers=headers)
         self.assertEqual(r.status_code,200,r.text)
         return r.json()
@@ -33,15 +36,18 @@ class ContextFollowupTests(unittest.TestCase):
         with sqlite3.connect(database_path().resolve().as_uri()+'?mode=ro', uri=True) as db:
             return [list(row) for row in db.execute(sql,params)]
 
-    def assert_cohort(self, r, sex, day, metric):
+    def assert_cohort(self, r, sex, day, metric, parameters=True):
         self.assertIn('rows',r,r)
         spec=r['metric_spec']
         self.assertEqual(spec['metric'],metric)
         self.assertEqual(spec['organizational_type'],'REPAIR')
         self.assertEqual(spec['sex_filter'],sex)
-        self.assertIn(day,r['parameters'])
-        self.assertIn('REPAIR',r['parameters'])
-        self.assertIn(sex,r['parameters'])
+        if parameters:
+            self.assertIn(day,r['parameters'])
+            self.assertIn('REPAIR',r['parameters'])
+            self.assertIn(sex,r['parameters'])
+        else:
+            self.assertNotIn('parameters',r)
 
     def test_headcount_relative_date_and_grouping(self):
         d=self.dialog()
@@ -80,5 +86,5 @@ class ContextFollowupTests(unittest.TestCase):
         self.assertIn('rows',fresh,fresh);self.assertIsNone(fresh['metric_spec']['sex_filter'])
         h={'X-Evraz-Profile':'manager'};manager=self.dialog(h)
         self.ask('Сколько женщин работает в ремонте?',manager,h)
-        r=self.ask('Какой у них средний оклад?',manager,h);self.assert_cohort(r,'Ж','2026-11-30','salary')
+        r=self.ask('Какой у них средний оклад?',manager,h);self.assert_cohort(r,'Ж','2026-11-30','salary',parameters=False)
         denial=self.ask('А в обслуживании?',manager,h);self.assertNotIn('rows',denial);self.assertIn('Нет доступа',denial['answer'])

@@ -427,6 +427,7 @@ export default function App() {
     onRefresh: (target) => refreshReport(target),
     onMove: (target, direction) => movePin(target, direction),
     dashboard,
+    showSource: activeRole() === "admin",
   });
 
   const investigate = (department) => {
@@ -463,7 +464,7 @@ export default function App() {
           <div className="profile-control">
             <span className="profile-caption">{profile?.demo===false?"Профиль":"Демо-профиль"}{profile?.scope && profile.scope!=="ALL" ? ` · ${profile.scope}` : ""}</span>
             <select aria-label="Профиль доступа" value={activeRole()} disabled={busy} onChange={event=>switchProfile(event.target.value)}>
-              <option value="hr_director">HR-директор</option><option value="manager">Руководитель направления</option>
+              <option value="hr_director">HR-директор</option><option value="manager">Руководитель направления</option><option value="admin">Администратор</option>
             </select>
             <button type="button" title="Токен для защищённого режима" onClick={()=>{const t=window.prompt("Токен текущего профиля (если настроен сервером)");if(t!==null){sessionStorage.setItem(`evraz-token-${activeRole()}`,t);location.reload();}}}>Токен</button>
           </div>
